@@ -9,7 +9,15 @@ import { fillSettingsForm, openImportPicker, openSettings, wireSettings } from "
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
-import { canReadTopSites, loadTopSites, releaseTopSites, requestTopSites, watchTopSitesPermission } from "./top-sites.js";
+import {
+  canReadTopSites,
+  isPrivateWindow,
+  loadTopSites,
+  releaseTopSites,
+  requestTopSites,
+  showsTopSites,
+  watchTopSitesPermission
+} from "./top-sites.js";
 
 const app = {
   board: emptyBoard(),
@@ -23,6 +31,7 @@ const app = {
 const root = document.getElementById("board");
 const search = document.getElementById("search");
 const editToggle = document.getElementById("edit-toggle");
+const privacyToggle = document.getElementById("privacy-toggle");
 
 function applySettings(settings) {
   app.settings = settings;
@@ -33,6 +42,17 @@ function applySettings(settings) {
   localStorage.setItem("tessera-size", settings.tileSize);
   document.body.classList.toggle("no-clock", !settings.clock);
   fillSettingsForm(settings);
+  if (!showsTopSites(settings)) app.topSites = [];
+}
+
+function updatePrivacyToggle() {
+  const hidden = app.settings.privacy;
+  const label = hidden ? "Show frequently visited sites" : "Hide frequently visited sites";
+  privacyToggle.replaceChildren(glyph(hidden ? "eyeOff" : "eye"));
+  privacyToggle.title = label;
+  privacyToggle.setAttribute("aria-label", label);
+  privacyToggle.setAttribute("aria-pressed", String(hidden));
+  privacyToggle.hidden = !app.settings.topSites || isPrivateWindow();
 }
 
 function updateEditToggle() {
@@ -47,6 +67,7 @@ function render() {
   renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions, topSites: app.topSites });
   applyFilter(root, search.value);
   updateEditToggle();
+  updatePrivacyToggle();
 }
 
 async function commit(board, message, restore = null) {
@@ -128,7 +149,7 @@ const actions = {
 };
 
 function readTopSites(settings) {
-  return settings.topSites ? loadTopSites().catch(() => []) : Promise.resolve([]);
+  return showsTopSites(settings) ? loadTopSites().catch(() => []) : Promise.resolve([]);
 }
 
 async function refreshTopSites() {
@@ -233,6 +254,7 @@ async function init() {
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
   document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
+  privacyToggle.addEventListener("click", () => changeSettings({ ...app.settings, privacy: !app.settings.privacy }));
   editToggle.addEventListener("click", () => {
     app.editing = !app.editing;
     render();

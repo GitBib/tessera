@@ -62,7 +62,7 @@ export const demo = {
   ]
 };
 
-function stub({ board, settings, topSites, granted, answer }) {
+function stub({ board, settings, topSites, granted, answer, incognito }) {
   const data = { board, settings };
   const listeners = [];
   const permissionListeners = { added: [], removed: [] };
@@ -72,6 +72,7 @@ function stub({ board, settings, topSites, granted, answer }) {
   window.__storage = data;
   window.__permission = { answer, requests: 0, granted: allowed };
   window.browser = {
+    extension: { inIncognitoContext: incognito },
     permissions: {
       async contains({ permissions }) {
         return permissions.every((name) => allowed.has(name));
@@ -145,7 +146,17 @@ export function launch() {
 export async function openBoard(
   browser,
   server,
-  { board = demo, settings = {}, topSites = [], granted = [], answer = true, viewport, errors = [], label = "page" } = {}
+  {
+    board = demo,
+    settings = {},
+    topSites = [],
+    granted = [],
+    answer = true,
+    incognito = false,
+    viewport,
+    errors = [],
+    label = "page"
+  } = {}
 ) {
   const context = await browser.newContext({
     viewport: viewport || { width: 1440, height: 960 },
@@ -159,7 +170,8 @@ export async function openBoard(
     settings: { theme: "auto", tileSize: "m", openIn: "same", clock: true, topSites: false, ...settings },
     topSites,
     granted,
-    answer
+    answer,
+    incognito
   });
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>stub</title>" }));
   const page = await context.newPage();

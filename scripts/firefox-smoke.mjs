@@ -137,6 +137,12 @@ try {
     browser.storage.local.get("settings").then((data) => done(data.settings.topSites));
   `);
   check(topNames.length > 0 && enabled === true, `frequently visited sites show Firefox's list (${topNames.join(", ")})`);
+
+  await driver.findElement(By.css("#settings-dialog [data-close]")).click();
+  await driver.findElement(By.id("privacy-toggle")).click();
+  await driver.wait(async () => (await driver.findElements(By.css(".top-sites"))).length === 0, 5000);
+  const pressed = await driver.findElement(By.id("privacy-toggle")).getAttribute("aria-pressed");
+  check(pressed === "true", "privacy mode hides frequently visited sites");
 } finally {
   await driver.quit();
   server.close();

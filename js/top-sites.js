@@ -3,6 +3,14 @@ import { normalizeLink } from "./schema.js";
 const PERMISSION = Object.freeze({ permissions: ["topSites"] });
 const LIMIT = 8;
 
+export function isPrivateWindow() {
+  return browser.extension?.inIncognitoContext === true;
+}
+
+export function showsTopSites(settings) {
+  return settings.topSites && !settings.privacy && !isPrivateWindow();
+}
+
 export function canReadTopSites() {
   return browser.permissions.contains(PERMISSION);
 }

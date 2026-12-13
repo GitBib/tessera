@@ -36,6 +36,12 @@ const scenarios = [
   { name: "top-sites-light", settings: { theme: "light", topSites: true }, topSites: demoTopSites, granted: ["topSites"] },
   { name: "top-sites-dark", settings: { theme: "dark", topSites: true }, topSites: demoTopSites, granted: ["topSites"] },
   {
+    name: "privacy-light",
+    settings: { theme: "light", topSites: true, privacy: true },
+    topSites: demoTopSites,
+    granted: ["topSites"]
+  },
+  {
     name: "top-sites-empty-dark",
     settings: { theme: "dark", topSites: true },
     topSites: demoTopSites,

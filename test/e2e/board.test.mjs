@@ -199,7 +199,7 @@ test("settings apply at once and persist", async () => {
   assert.equal(await page.getAttribute("html", "data-size"), "l");
   assert.equal(await page.getAttribute("a.tile >> nth=0", "target"), "_blank");
   const settings = await page.evaluate(() => window.__storage.settings);
-  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true, topSites: false });
+  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true, topSites: false, privacy: false });
   await context.close();
 });
 
@@ -269,5 +269,47 @@ test("a revoked permission switches the section off", async () => {
   await page.evaluate(() => browser.permissions.remove({ permissions: ["topSites"] }));
   await page.waitForFunction(() => !document.querySelector(".top-sites"));
   assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("privacy mode hides frequently visited sites and brings them back", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "privacy"
+  });
+  await page.waitForSelector(".top-sites");
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-pressed"), "false");
+  await page.click("#privacy-toggle");
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-label"), "Show frequently visited sites");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, true);
+  await page.click("#privacy-toggle");
+  await page.waitForSelector(".top-sites");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, false);
+  await context.close();
+});
+
+test("a private window never reads or shows frequently visited sites", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    incognito: true,
+    errors,
+    label: "private-window"
+  });
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  assert.equal(await page.isHidden("#privacy-toggle"), true);
+  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  await context.close();
+});
+
+test("the privacy button stays hidden while frequently visited sites are off", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "privacy-hidden" });
+  assert.equal(await page.isHidden("#privacy-toggle"), true);
   await context.close();
 });

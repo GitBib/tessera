@@ -84,7 +84,7 @@ test("parseImport accepts the legacy groups/links format and drops unsafe links"
 
 test("parseImport round-trips an export with settings", () => {
   const { board } = parseImport(JSON.stringify(legacy));
-  const settings = { theme: "dark", tileSize: "l", openIn: "new", clock: false, topSites: true };
+  const settings = { theme: "dark", tileSize: "l", openIn: "new", clock: false, topSites: true, privacy: true };
   const exported = exportData(board, settings);
   assert.equal(exported.app, "tessera");
   assert.equal(exported.version, 1);
@@ -104,12 +104,13 @@ test("parseImport rejects malformed files with a readable error", () => {
 });
 
 test("normalizeSettings ignores unknown values", () => {
-  assert.deepEqual(normalizeSettings({ theme: "neon", tileSize: "xl", openIn: "popup", clock: "yes", topSites: 1 }), {
+  assert.deepEqual(normalizeSettings({ theme: "neon", tileSize: "xl", openIn: "popup", clock: "yes", topSites: 1, privacy: "on" }), {
     theme: "auto",
     tileSize: "m",
     openIn: "same",
     clock: true,
-    topSites: false
+    topSites: false,
+    privacy: false
   });
 });
 

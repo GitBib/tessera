@@ -18,7 +18,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tileSize: "m",
   openIn: "same",
   clock: true,
-  topSites: false
+  topSites: false,
+  privacy: false
 });
 
 const CHOICES = Object.freeze({
@@ -140,6 +141,7 @@ export function normalizeSettings(raw) {
   }
   if (typeof source.clock === "boolean") settings.clock = source.clock;
   if (typeof source.topSites === "boolean") settings.topSites = source.topSites;
+  if (typeof source.privacy === "boolean") settings.privacy = source.privacy;
   return settings;
 }
 

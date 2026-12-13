@@ -942,3 +942,24 @@ test("a group marked private while the board is read disappears at once in priva
   assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
   await context.close();
 });
+
+test("an own save that lands after another writer's change still wins on screen", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "own-after-external" });
+  await page.evaluate(() => {
+    const set = browser.storage.local.set;
+    const external = structuredClone(window.__storage.board);
+    external.groups[0].name = "From the menu";
+    browser.storage.local.set = async (items) => {
+      browser.storage.local.set = set;
+      await set({ board: external });
+      return set(items);
+    };
+  });
+  await page.locator(".group-toggle").first().click();
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() => window.__storage.board);
+  assert.equal(stored.groups[0].collapsed, true);
+  assert.equal(await page.locator(".group.collapsed").count(), (await page.evaluate(() => window.__storage.board.groups.filter((group) => group.collapsed).length)));
+  assert.equal(await page.locator(".group h2", { hasText: stored.groups[0].name }).count(), 1);
+  await context.close();
+});

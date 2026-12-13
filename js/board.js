@@ -34,7 +34,7 @@ const app = {
   topSitesPlaceholder: 0,
   confirmed: false,
   editing: false,
-  revs: new Set()
+  revs: new Map()
 };
 
 const root = document.getElementById("board");
@@ -119,7 +119,7 @@ async function commit(board, message, restore = null) {
   render();
   if (app.settings.privacy) refreshTopSites();
   const rev = crypto.randomUUID();
-  app.revs.add(rev);
+  app.revs.set(rev, board);
   await saveBoard(board, rev);
   if (!message) return;
   toast(message, restore ? { label: "Undo", run: () => commit(restore(app.board), "Restored") } : null);
@@ -240,7 +240,7 @@ async function refreshTopSites() {
     writeTopSitesCache(query, links);
     cacheTopSitesShown(links.length);
   }
-  if (!links.length && !app.topSites.length && !app.topSitesPlaceholder) return;
+  if (!app.topSitesPlaceholder && JSON.stringify(links) === JSON.stringify(app.topSites)) return;
   app.topSites = links;
   app.topSitesPlaceholder = 0;
   render();
@@ -393,7 +393,11 @@ async function init() {
   const pending = {};
   let drawn = false;
   const onBoard = (next, rev) => {
-    if (rev && app.revs.delete(rev)) return;
+    const own = rev ? app.revs.get(rev) : undefined;
+    if (own) {
+      app.revs.delete(rev);
+      if (app.board === own || app.revs.size) return;
+    }
     if (hidesShownGroup(next)) concealPrivate();
     app.board = next;
     render();

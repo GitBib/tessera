@@ -108,8 +108,7 @@ try {
     browser.permissions.contains({ permissions: ["topSites"] }).then(done, (error) => done(String(error)));
   `);
   check(permissionBefore === false, `top sites are not readable until the user allows it (${permissionBefore})`);
-  await driver.findElement(By.id("open-settings")).click();
-  await driver.findElement(By.css('label:has(input[name="topSites"])')).click();
+  await driver.findElement(By.id("privacy-toggle")).click();
   await driver.setContext(firefox.Context.CHROME);
   const prompt = await driver.executeAsyncScript(`
     const done = arguments[arguments.length - 1];
@@ -136,9 +135,8 @@ try {
     const done = arguments[arguments.length - 1];
     browser.storage.local.get("settings").then((data) => done(data.settings.topSites));
   `);
-  check(topNames.length > 0 && enabled === true, `frequently visited sites show Firefox's list (${topNames.join(", ")})`);
+  check(topNames.length > 0 && enabled === true, `the eye button turns on Firefox's frequently visited sites (${topNames.join(", ")})`);
 
-  await driver.findElement(By.css("#settings-dialog [data-close]")).click();
   await driver.findElement(By.id("privacy-toggle")).click();
   await driver.wait(async () => (await driver.findElements(By.css(".top-sites"))).length === 0, 5000);
   const pressed = await driver.findElement(By.id("privacy-toggle")).getAttribute("aria-pressed");

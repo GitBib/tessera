@@ -21,9 +21,9 @@ button opens the same board in a tab.
 - **Context menu**: right-click a page, a tab or a link and choose **Add to Tessera**; the tile lands
   in the group “New”.
 - **Frequently visited**: an optional row with the sites Firefox shows on its own Home page, turned on
-  in Settings. Search covers it too, but `Enter` prefers your own tiles. The eye button in the header
-  hides the row (privacy mode, kept across tabs, history is not read while it is on), and private
-  windows never show it.
+  with the eye button in the header or in Settings. Search covers it too, but `Enter` prefers your own
+  tiles. Pressing the eye again hides the row (privacy mode, kept across tabs, history is not read
+  while it is on), and private windows never show it.
 - **Settings**: light, dark or system theme; small, medium or large tiles; open links in the same tab
   or a new one; clock and date on or off.
 - **Backup**: export everything (settings, groups and tiles) to a JSON file and import it back, either

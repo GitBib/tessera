@@ -47,13 +47,18 @@ function applySettings(settings) {
 }
 
 function updatePrivacyToggle() {
-  const hidden = app.settings.privacy;
+  const hidden = !app.settings.topSites || app.settings.privacy;
   const label = hidden ? "Show frequently visited sites" : "Hide frequently visited sites";
   privacyToggle.replaceChildren(glyph(hidden ? "eyeOff" : "eye"));
   privacyToggle.title = label;
   privacyToggle.setAttribute("aria-label", label);
   privacyToggle.setAttribute("aria-pressed", String(hidden));
-  privacyToggle.hidden = !app.settings.topSites || isPrivateWindow();
+  privacyToggle.hidden = isPrivateWindow();
+}
+
+function togglePrivacy() {
+  if (!app.settings.topSites) changeSettings({ ...app.settings, topSites: true, privacy: false });
+  else changeSettings({ ...app.settings, privacy: !app.settings.privacy });
 }
 
 function updateEditToggle() {
@@ -181,7 +186,7 @@ function changeSettings(next) {
       .catch(() => false)
       .then((granted) => {
         app.topSitesPending = false;
-        storeSettings({ ...app.settings, topSites: granted });
+        storeSettings({ ...app.settings, privacy: granted ? settings.privacy : app.settings.privacy, topSites: granted });
         if (!granted) reportSettingsProblem("Firefox did not allow access to frequently visited sites");
       });
     return;
@@ -263,7 +268,7 @@ async function init() {
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
   document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
-  privacyToggle.addEventListener("click", () => changeSettings({ ...app.settings, privacy: !app.settings.privacy }));
+  privacyToggle.addEventListener("click", togglePrivacy);
   editToggle.addEventListener("click", () => {
     app.editing = !app.editing;
     render();

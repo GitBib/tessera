@@ -309,9 +309,31 @@ test("a private window never reads or shows frequently visited sites", async () 
   await context.close();
 });
 
-test("the privacy button stays hidden while frequently visited sites are off", async () => {
-  const { context, page } = await openBoard(browser, server, { errors, label: "privacy-hidden" });
-  assert.equal(await page.isHidden("#privacy-toggle"), true);
+test("the eye button turns frequently visited sites on from the header", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { privacy: true },
+    topSites: demoTopSites,
+    errors,
+    label: "eye-enables"
+  });
+  assert.ok(await page.isVisible("#privacy-toggle"));
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-label"), "Show frequently visited sites");
+  await page.click("#privacy-toggle");
+  await page.waitForSelector(".top-sites");
+  assert.equal(await page.evaluate(() => window.__permission.requests), 1);
+  const settings = await page.evaluate(() => window.__storage.settings);
+  assert.equal(settings.topSites, true);
+  assert.equal(settings.privacy, false);
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-label"), "Hide frequently visited sites");
+  await context.close();
+});
+
+test("declining from the eye button explains why nothing appeared", async () => {
+  const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, answer: false, errors, label: "eye-declined" });
+  await page.click("#privacy-toggle");
+  await page.waitForSelector("#toast.visible");
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
   await context.close();
 });
 

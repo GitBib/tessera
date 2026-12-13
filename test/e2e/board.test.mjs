@@ -743,3 +743,25 @@ test("an empty answer from Firefox is remembered, so the next tab draws no place
   assert.equal(await page.locator(".top-sites-loading, .top-sites").count(), 0);
   await context.close();
 });
+
+test("a row built while one Firefox query failed is shown but not cached", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "cache-partial"
+  });
+  await page.waitForSelector(".top-sites");
+  await context.addInitScript(() => {
+    const get = browser.topSites.get;
+    browser.topSites.get = (options) => (options.newtab ? get(options) : Promise.reject(new Error("history unavailable")));
+  });
+  await page.evaluate(() => sessionStorage.removeItem("__session"));
+  await page.reload();
+  await page.waitForSelector(".top-sites .tile-name");
+  assert.equal(await page.locator(".top-sites a.tile").count(), 5);
+  await page.waitForTimeout(300);
+  assert.ok(!(await page.evaluate(() => sessionStorage.getItem("__session") || "")).includes("topSitesCache"));
+  await context.close();
+});

@@ -218,7 +218,8 @@ async function readTopSites(settings) {
   if (!showsTopSites(settings)) return { links: [] };
   const query = currentTopSitesQuery(settings);
   try {
-    return { links: await loadTopSites(query), query };
+    const { links, complete } = await loadTopSites(query);
+    return complete ? { links, query } : { links };
   } catch {
     return { links: [] };
   }

@@ -97,10 +97,12 @@ export async function loadTopSites({ count, hidden, exclude = [] }) {
   const history = browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }).catch(() => null);
   const homeSites = await home;
   collect(homeSites ?? [], links, seen, count);
+  let complete = homeSites !== null;
   if (links.length < count) {
     const historySites = await history;
     if (!homeSites && !historySites) throw new Error("Firefox did not return frequently visited sites");
     collect(historySites ?? [], links, seen, count);
+    complete = complete && historySites !== null;
   }
-  return links;
+  return { links, complete };
 }

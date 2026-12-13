@@ -95,7 +95,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           run=""
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=signed-$VERSION" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=signed-$VERSION" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id')
+          for id in $ids; do
             origin=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.event + " " + .path')
             if [ "$origin" = "release .github/workflows/release.yml" ]; then
               run=$id

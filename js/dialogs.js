@@ -60,12 +60,16 @@ export function wireGroupForm() {
 
 let toastTimer = 0;
 
+export function hideToast() {
+  const element = document.getElementById("toast");
+  clearTimeout(toastTimer);
+  element.classList.remove("visible");
+  element.inert = true;
+}
+
 export function toast(message, action = null) {
   const element = document.getElementById("toast");
-  const hide = () => {
-    element.classList.remove("visible");
-    element.inert = true;
-  };
+  const hide = hideToast;
   element.inert = false;
   const parts = [h("span", {}, message)];
   if (action) {

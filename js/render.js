@@ -1,6 +1,7 @@
 import { glyph, h, iconButton } from "./dom.js";
 import { countLinks } from "./text.js";
 import { addTile, editTile, viewTile } from "./tiles.js";
+import { siteHost } from "./top-sites.js";
 
 const MOSAIC = Object.freeze([1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1]);
 
@@ -119,9 +120,16 @@ export function visibleGroups(board, settings) {
   return settings.privacy ? board.groups.filter((group) => !group.private) : board.groups;
 }
 
+function visibleTopSites(topSites, board, settings) {
+  if (!settings.privacy) return topSites;
+  const hosts = new Set(board.groups.filter((group) => group.private).flatMap((group) => group.links.map((link) => siteHost(link.url))));
+  return topSites.filter((link) => !hosts.has(siteHost(link.url)));
+}
+
 export function renderBoard(root, { board, settings, editing, actions, topSites = [] }) {
   root.removeAttribute("aria-busy");
-  const top = !editing && topSites.length ? topSitesSection(topSites, settings, actions) : null;
+  const shownTop = visibleTopSites(topSites, board, settings);
+  const top = !editing && shownTop.length ? topSitesSection(shownTop, settings, actions) : null;
   if (!board.groups.length) {
     root.replaceChildren(...(top ? [top, emptyState(actions), h("p", { class: "no-results", hidden: true })] : [emptyState(actions)]));
     return;
@@ -130,7 +138,7 @@ export function renderBoard(root, { board, settings, editing, actions, topSites 
   const total = groups.length;
   const sections = groups.map((group, index) => groupSection(group, index, total, { settings, editing, actions }));
   if (top) sections.unshift(top);
-  if (!groups.length && !editing) sections.push(h("p", { class: "privacy-note" }, "Privacy mode hides everything on this board."));
+  if (!groups.length && !editing && !top) sections.push(h("p", { class: "privacy-note" }, "Privacy mode hides everything on this board."));
   if (editing) {
     sections.push(h("button", { type: "button", class: "button add-group", onclick: actions.onAddGroup }, glyph("plus"), "New group"));
   }

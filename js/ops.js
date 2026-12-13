@@ -151,6 +151,7 @@ export function mergeBoards(current, incoming) {
       added += source.links.length;
       continue;
     }
+    if (source.private === true && source.links.length) existing.private = true;
     const known = new Set(existing.links.map((link) => link.url));
     for (const link of source.links) {
       if (known.has(link.url)) continue;

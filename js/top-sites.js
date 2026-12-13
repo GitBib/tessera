@@ -29,19 +29,34 @@ export function watchTopSitesPermission(onChange) {
   browser.permissions.onRemoved.addListener(onChange);
 }
 
+export function siteHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function collect(sites, links, seen, count) {
+  for (const site of sites) {
+    if (links.length === count) return;
+    if (site.type && site.type !== "url") continue;
+    const link = normalizeLink({ url: site.url, name: site.title, icon: site.favicon });
+    const host = link && siteHost(link.url);
+    if (!host || seen.has(host)) continue;
+    seen.add(host);
+    links.push({ ...link, id: `top-${links.length}` });
+  }
+}
+
 export async function loadTopSites({ count, hidden }) {
   if (!(await canReadTopSites())) return [];
   const limit = Math.min(count + hidden.length + SPARE, MAX_REQUEST);
-  const sites = await browser.topSites.get({ newtab: true, includeFavicon: true, limit });
-  const seen = new Set(hidden);
+  const seen = new Set(hidden.map(siteHost));
   const links = [];
-  for (const site of sites) {
-    if (site.type && site.type !== "url") continue;
-    const link = normalizeLink({ url: site.url, name: site.title, icon: site.favicon });
-    if (!link || seen.has(link.url)) continue;
-    seen.add(link.url);
-    links.push({ ...link, id: `top-${links.length}` });
-    if (links.length === count) break;
+  collect(await browser.topSites.get({ newtab: true, includeFavicon: true, limit }), links, seen, count);
+  if (links.length < count) {
+    collect(await browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }), links, seen, count);
   }
   return links;
 }

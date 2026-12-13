@@ -129,3 +129,10 @@ test("setPrivate marks a group for privacy mode without touching others", () => 
   assert.equal(setPrivate(marked, "b", false).groups[1].private, false);
   assert.equal(addGroup(start, "C").group.private, false);
 });
+
+test("mergeBoards marks a same-named group private when the incoming one is", () => {
+  const incoming = { groups: [{ name: "a", private: true, links: [link("x")] }] };
+  assert.equal(mergeBoards(board(), incoming).board.groups[0].private, true);
+  const empty = { groups: [{ name: "a", private: true, links: [] }] };
+  assert.equal(mergeBoards(board(), empty).board.groups[0].private, undefined);
+});

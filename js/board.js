@@ -1,5 +1,5 @@
 import { startClock } from "./clock.js";
-import { askGroupName, confirmAction, toast, wireGroupForm } from "./dialogs.js";
+import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
 import * as ops from "./ops.js";
@@ -33,8 +33,17 @@ const search = document.getElementById("search");
 const editToggle = document.getElementById("edit-toggle");
 const privacyToggle = document.getElementById("privacy-toggle");
 
+function concealPrivate() {
+  hideToast();
+  for (const dialog of document.querySelectorAll("dialog[open]")) {
+    if (dialog.id !== "settings-dialog") dialog.close();
+  }
+}
+
 function applySettings(settings) {
+  const hiding = settings.privacy && !app.settings.privacy;
   app.settings = settings;
+  if (hiding) concealPrivate();
   const html = document.documentElement;
   html.dataset.theme = settings.theme;
   html.dataset.size = settings.tileSize;
@@ -141,12 +150,12 @@ const actions = {
     const group = app.board.groups.find((item) => item.id === groupId);
     if (!group) return;
     const hidden = !group.private;
-    commit(ops.setPrivate(app.board, groupId, hidden), hidden ? `“${group.name}” will hide in privacy mode` : `“${group.name}” stays visible in privacy mode`);
+    commit(ops.setPrivate(app.board, groupId, hidden), hidden ? "The group will hide in privacy mode" : "The group stays visible in privacy mode");
   },
   onHideTopSite: (link) => {
     const hidden = [...app.settings.topSitesHidden.filter((url) => url !== link.url), link.url];
     storeSettings({ ...app.settings, topSitesHidden: hidden });
-    toast(`${link.name} hidden from frequently visited`, {
+    toast("Site hidden from frequently visited", {
       label: "Undo",
       run: () => storeSettings({ ...app.settings, topSitesHidden: app.settings.topSitesHidden.filter((url) => url !== link.url) })
     });

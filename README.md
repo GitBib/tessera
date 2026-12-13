@@ -20,13 +20,15 @@ button opens the same board in a tab.
   inside the add-on. Tiles without an icon show their initials on a coloured square.
 - **Context menu**: right-click a page, a tab or a link and choose **Add to Tessera**; the tile lands
   in the group “New”.
-- **Frequently visited**: an optional row with the sites Firefox shows on its own Home page, turned on
-  in Settings. Choose how many sites it shows (2 to 16) and whether they open in this tab or a new one.
-  Hover a site and press × to hide it; Settings can bring hidden sites back. Search covers the row,
-  but `Enter` prefers your own tiles. Private windows never show it.
+- **Frequently visited**: an optional row with the sites Firefox shows on its own Home page, filled up
+  from your most visited sites, turned on in Settings. Choose how many sites it shows (2 to 16) and
+  whether they open in this tab or a new one. Hover a site and press × to hide it; Settings can bring
+  hidden sites back. Search covers the row, but `Enter` prefers your own tiles. Private windows never
+  show it.
 - **Privacy mode**: mark groups with the eye button in edit mode, then press the eye in the header
   before sharing your screen. Marked groups disappear with their names, and so does the frequently
-  visited row unless you turn that off in Settings. The mode is kept across tabs until you press the
+  visited row unless you turn that off in Settings; even then, sites that match a hidden group's tiles
+  stay out. The mode is kept across tabs until you press the
   eye again.
 - **Settings**: light, dark or system theme; small, medium or large tiles; open links in the same tab
   or a new one; clock and date on or off.

@@ -223,7 +223,10 @@ test("frequently visited sites appear after Firefox grants access", async () => 
   await page.click(topSitesSwitch);
   await page.waitForSelector(".top-sites");
   assert.equal(await page.evaluate(() => window.__permission.requests), 1);
-  assert.deepEqual(await page.evaluate(() => window.__topSitesOptions), { newtab: true, includeFavicon: true, limit: 16 });
+  assert.deepEqual(await page.evaluate(() => window.__topSitesCalls), [
+    { newtab: true, includeFavicon: true, limit: 16 },
+    { includeFavicon: true, onePerDomain: true, limit: 16 }
+  ]);
   const names = await page.locator(".top-sites .tile-name").allTextContents();
   assert.deepEqual(names, ["Wikipedia", "YouTube", "Grafana board", "Mastodon", "news.example.org", "Reddit", "Weather"]);
   assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, true);
@@ -366,7 +369,7 @@ test("a private window never reads or shows frequently visited sites", async () 
     label: "private-window"
   });
   assert.equal(await page.locator(".top-sites").count(), 0);
-  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  assert.equal(await page.evaluate(() => window.__topSitesCalls), undefined);
   await context.close();
 });
 
@@ -384,7 +387,72 @@ test("the number of frequently visited sites follows the slider", async () => {
   await page.waitForFunction(() => document.querySelectorAll(".top-sites .tile").length === 3);
   assert.equal(await page.textContent("#top-sites-count-value"), "3");
   assert.equal((await page.evaluate(() => window.__storage.settings)).topSitesCount, 3);
-  assert.equal((await page.evaluate(() => window.__topSitesOptions)).limit, 11);
+  assert.equal((await page.evaluate(() => window.__topSitesCalls.at(-1))).limit, 11);
+  await context.close();
+});
+
+test("more sites than one Firefox Home row come from history, and hidden sites stay hidden", async () => {
+  const many = Array.from({ length: 14 }, (_, index) => ({
+    type: "url",
+    url: `https://site${index}.example.org/`,
+    title: `Site ${index}`
+  }));
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true, topSitesCount: 12, topSitesHidden: ["https://site1.example.org/somewhere"] },
+    topSites: many,
+    granted: ["topSites"],
+    errors,
+    label: "backfill"
+  });
+  await page.waitForFunction(() => document.querySelectorAll(".top-sites .tile").length === 12);
+  const names = await page.locator(".top-sites .tile-name").allTextContents();
+  assert.ok(!names.includes("Site 1"));
+  assert.equal(names.at(-1), "Site 12");
+  await context.close();
+});
+
+test("privacy mode keeps private names out of toasts, open dialogs and the visible row", async () => {
+  const marked = structuredClone(demo);
+  marked.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, {
+    board: marked,
+    settings: { topSites: true, topSitesPrivate: false },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "conceal"
+  });
+  await page.waitForSelector(".top-sites");
+  assert.ok((await page.locator(".top-sites .tile-name").allTextContents()).includes("Grafana board"));
+  await page.click('.top-sites button[aria-label="Hide YouTube from frequently visited"]');
+  await page.waitForSelector("#toast.visible");
+  assert.ok(!(await page.textContent("#toast")).includes("YouTube"));
+  await page.click("#privacy-toggle");
+  await page.waitForFunction(() => !document.querySelector("#toast.visible"));
+  const names = await page.locator(".top-sites .tile-name").allTextContents();
+  assert.ok(!names.includes("Grafana board"));
+  assert.ok(names.includes("Wikipedia"));
+  await page.click("#privacy-toggle");
+  await page.click("#edit-toggle");
+  await page.click('.group[data-id="ops"] .tile >> nth=0');
+  await page.waitForSelector("#tile-dialog[open]");
+  await page.evaluate(() => browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } }));
+  await page.waitForFunction(() => !document.querySelector("#tile-dialog[open]"));
+  assert.equal(await page.locator('.group[data-id="ops"]').count(), 0);
+  await context.close();
+});
+
+test("merging a private group into a same-named group keeps it private", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "merge-private" });
+  await page.click("#open-settings");
+  const backup = {
+    app: "tessera",
+    version: 1,
+    groups: [{ name: "Home", private: true, links: [{ name: "Diary", url: "https://diary.example.org/" }] }]
+  };
+  await page.setInputFiles("#import-file", { name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await page.click("#import-merge");
+  await page.waitForFunction(() => window.__storage.board.groups.find((group) => group.id === "home").private === true);
   await context.close();
 });
 
@@ -486,7 +554,7 @@ test("replacing the board from a backup keeps privacy mode", async () => {
   await page.click("#confirm-ok");
   await page.waitForFunction(() => window.__storage.settings.theme === "dark");
   assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, true);
-  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  assert.equal(await page.evaluate(() => window.__topSitesCalls), undefined);
   assert.equal(await page.locator(".top-sites").count(), 0);
   await context.close();
 });

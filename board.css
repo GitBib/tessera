@@ -397,6 +397,16 @@ select {
   text-overflow: ellipsis;
 }
 
+.group-title {
+  margin: 0;
+  padding: 4px 0 4px 2px;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
 .chevron {
   width: 16px;
   height: 16px;

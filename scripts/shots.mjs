@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { launch, openBoard, serve } from "./harness.mjs";
+import { demoTopSites, launch, openBoard, serve } from "./harness.mjs";
 
 const outDir = resolve(process.argv[2] || join(import.meta.dirname, "..", "shots"));
 
@@ -33,6 +33,15 @@ const scenarios = [
   { name: "size-s-dark", settings: { theme: "dark", tileSize: "s" } },
   { name: "size-l-light", settings: { theme: "light", tileSize: "l" } },
   { name: "no-clock-light", settings: { theme: "light", clock: false } },
+  { name: "top-sites-light", settings: { theme: "light", topSites: true }, topSites: demoTopSites, granted: ["topSites"] },
+  { name: "top-sites-dark", settings: { theme: "dark", topSites: true }, topSites: demoTopSites, granted: ["topSites"] },
+  {
+    name: "top-sites-empty-dark",
+    settings: { theme: "dark", topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    board: { groups: [] }
+  },
   {
     name: "search-dark",
     settings: { theme: "dark" },

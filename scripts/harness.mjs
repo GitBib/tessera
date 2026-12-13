@@ -9,6 +9,21 @@ const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascrip
 
 const tile = (name, host, description, icon = "") => ({ name, url: `https://${host}/`, description, icon: icon ? `icons/${icon}.png` : "" });
 
+const site = (title, host, icon = "") => ({ type: "url", url: `https://${host}/`, title, favicon: icon ? `icons/${icon}.png` : undefined });
+
+export const demoTopSites = [
+  site("Wikipedia", "en.wikipedia.org"),
+  site("YouTube", "www.youtube.com", "youtube"),
+  site("Reddit", "www.reddit.com", "reddit"),
+  site("Mastodon", "mastodon.social", "mastodon"),
+  { type: "search", url: "https://www.google.com/", title: "@google" },
+  site("Grafana board", "grafana.example.net", "grafana"),
+  site("", "news.example.org"),
+  site("Wikipedia again", "en.wikipedia.org"),
+  { type: "url", url: "javascript:alert(1)", title: "Script" },
+  site("Weather", "weather.example.com")
+];
+
 export const demo = {
   groups: [
     {
@@ -47,13 +62,42 @@ export const demo = {
   ]
 };
 
-function stub({ board, settings }) {
+function stub({ board, settings, topSites, granted, answer }) {
   const data = { board, settings };
   const listeners = [];
+  const permissionListeners = { added: [], removed: [] };
+  const allowed = new Set(granted);
   const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   window.__opened = [];
   window.__storage = data;
+  window.__permission = { answer, requests: 0, granted: allowed };
   window.browser = {
+    permissions: {
+      async contains({ permissions }) {
+        return permissions.every((name) => allowed.has(name));
+      },
+      async request({ permissions }) {
+        window.__permission.requests += 1;
+        if (!window.__permission.answer) return false;
+        permissions.forEach((name) => allowed.add(name));
+        setTimeout(() => permissionListeners.added.forEach((listener) => listener({ permissions })), 0);
+        return true;
+      },
+      async remove({ permissions }) {
+        permissions.forEach((name) => allowed.delete(name));
+        setTimeout(() => permissionListeners.removed.forEach((listener) => listener({ permissions })), 0);
+        return true;
+      },
+      onAdded: { addListener: (listener) => permissionListeners.added.push(listener) },
+      onRemoved: { addListener: (listener) => permissionListeners.removed.push(listener) }
+    },
+    topSites: {
+      async get(options) {
+        if (!allowed.has("topSites")) throw new Error("Missing topSites permission");
+        window.__topSitesOptions = options;
+        return clone(topSites);
+      }
+    },
     storage: {
       local: {
         async get(keys) {
@@ -98,7 +142,11 @@ export function launch() {
   return chromium.launch({ headless: true, args: ["--mute-audio"] });
 }
 
-export async function openBoard(browser, server, { board = demo, settings = {}, viewport, errors = [], label = "page" } = {}) {
+export async function openBoard(
+  browser,
+  server,
+  { board = demo, settings = {}, topSites = [], granted = [], answer = true, viewport, errors = [], label = "page" } = {}
+) {
   const context = await browser.newContext({
     viewport: viewport || { width: 1440, height: 960 },
     deviceScaleFactor: 2,
@@ -108,7 +156,10 @@ export async function openBoard(browser, server, { board = demo, settings = {}, 
   });
   await context.addInitScript(stub, {
     board,
-    settings: { theme: "auto", tileSize: "m", openIn: "same", clock: true, ...settings }
+    settings: { theme: "auto", tileSize: "m", openIn: "same", clock: true, topSites: false, ...settings },
+    topSites,
+    granted,
+    answer
   });
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>stub</title>" }));
   const page = await context.newPage();

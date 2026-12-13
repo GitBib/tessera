@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { launch, openBoard, serve } from "../../scripts/harness.mjs";
+import { demoTopSites, launch, openBoard, serve } from "../../scripts/harness.mjs";
 
 let server;
 let browser;
@@ -199,6 +199,75 @@ test("settings apply at once and persist", async () => {
   assert.equal(await page.getAttribute("html", "data-size"), "l");
   assert.equal(await page.getAttribute("a.tile >> nth=0", "target"), "_blank");
   const settings = await page.evaluate(() => window.__storage.settings);
-  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true });
+  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true, topSites: false });
+  await context.close();
+});
+
+const topSitesSwitch = 'label:has(input[name="topSites"])';
+
+test("frequently visited sites appear after Firefox grants access", async () => {
+  const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, errors, label: "top-sites" });
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForSelector(".top-sites");
+  assert.equal(await page.evaluate(() => window.__permission.requests), 1);
+  assert.deepEqual(await page.evaluate(() => window.__topSitesOptions), { newtab: true, includeFavicon: true, limit: 8 });
+  const names = await page.locator(".top-sites .tile-name").allTextContents();
+  assert.deepEqual(names, ["Wikipedia", "YouTube", "Reddit", "Mastodon", "Grafana board", "news.example.org", "Weather"]);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, true);
+  assert.ok(await page.isChecked('input[name="topSites"]'));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await page.keyboard.type("grafana");
+  assert.equal(await page.locator("a.tile:visible").count(), 2);
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement.closest(".top-sites") === null), true);
+  await page.keyboard.press("Escape");
+  await page.click("#edit-toggle");
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await context.close();
+});
+
+test("declining access keeps the switch off", async () => {
+  const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, answer: false, errors, label: "top-sites-declined" });
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForSelector("#toast.visible");
+  assert.equal(await page.isChecked('input[name="topSites"]'), false);
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("turning frequently visited sites off gives the permission back", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "top-sites-off"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal(await page.evaluate(() => window.__permission.granted.has("topSites")), false);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("a revoked permission switches the section off", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "top-sites-revoked"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.evaluate(() => browser.permissions.remove({ permissions: ["topSites"] }));
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
   await context.close();
 });

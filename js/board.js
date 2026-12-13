@@ -9,10 +9,13 @@ import { fillSettingsForm, openImportPicker, openSettings, wireSettings } from "
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
+import { canReadTopSites, loadTopSites, releaseTopSites, requestTopSites, watchTopSitesPermission } from "./top-sites.js";
 
 const app = {
   board: emptyBoard(),
   settings: { ...DEFAULT_SETTINGS },
+  topSites: [],
+  topSitesTicket: 0,
   editing: false,
   revs: new Set()
 };
@@ -41,7 +44,7 @@ function updateEditToggle() {
 }
 
 function render() {
-  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions });
+  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions, topSites: app.topSites });
   applyFilter(root, search.value);
   updateEditToggle();
 }
@@ -124,15 +127,42 @@ const actions = {
   }
 };
 
-function changeSettings(settings) {
+function readTopSites(settings) {
+  return settings.topSites ? loadTopSites().catch(() => []) : Promise.resolve([]);
+}
+
+async function refreshTopSites() {
+  const ticket = ++app.topSitesTicket;
+  const links = await readTopSites(app.settings);
+  if (ticket !== app.topSitesTicket) return;
+  app.topSites = links;
+  render();
+}
+
+function storeSettings(settings) {
   applySettings(settings);
   render();
   saveSettings(settings);
+  refreshTopSites();
+}
+
+function changeSettings(settings) {
+  if (settings.topSites && !app.settings.topSites) {
+    requestTopSites()
+      .catch(() => false)
+      .then((granted) => {
+        storeSettings({ ...settings, topSites: granted });
+        if (!granted) toast("Firefox did not allow access to frequently visited sites");
+      });
+    return;
+  }
+  if (!settings.topSites && app.settings.topSites) releaseTopSites().catch(() => {});
+  storeSettings(settings);
 }
 
 function importBoard(mode, data) {
   if (mode === "replace") {
-    if (data.settings) changeSettings(data.settings);
+    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites });
     commit(data.board, `Imported ${countLinks(data.stats.links)}`);
     return;
   }
@@ -210,9 +240,18 @@ async function init() {
 
   const [board, settings] = await Promise.all([loadBoard(), loadSettings()]);
   app.board = board;
+  app.topSites = await readTopSites(settings);
   applySettings(settings);
   render();
   startClock();
+
+  watchTopSitesPermission(async () => {
+    if (app.settings.topSites && !(await canReadTopSites())) {
+      storeSettings({ ...app.settings, topSites: false });
+      return;
+    }
+    refreshTopSites();
+  });
 
   watchStorage({
     onBoard: (next, rev) => {
@@ -223,6 +262,7 @@ async function init() {
     onSettings: (next) => {
       applySettings(next);
       render();
+      refreshTopSites();
     }
   });
 

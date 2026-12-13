@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A start page of tiles: your sites and services in groups, with search, a clock and drag-and-drop editing.",
   "permissions": ["storage", "menus", "activeTab"],
+  "optional_permissions": ["topSites"],
   "background": {
     "scripts": ["background.js"],
     "type": "module"

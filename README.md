@@ -20,6 +20,8 @@ button opens the same board in a tab.
   inside the add-on. Tiles without an icon show their initials on a coloured square.
 - **Context menu**: right-click a page, a tab or a link and choose **Add to Tessera**; the tile lands
   in the group “New”.
+- **Frequently visited**: an optional row with the sites Firefox shows on its own Home page, turned on
+  in Settings. Search covers it too, but `Enter` prefers your own tiles.
 - **Settings**: light, dark or system theme; small, medium or large tiles; open links in the same tab
   or a new one; clock and date on or off.
 - **Backup**: export everything (settings, groups and tiles) to a JSON file and import it back, either
@@ -35,7 +37,10 @@ Firefox Home cannot host widgets from add-ons, so Tessera takes over the new tab
 ## Privacy
 
 Tessera stores its data in `browser.storage.local` and sends nothing anywhere. It asks only for
-`storage`, `menus` and `activeTab`, has no host permissions and declares no data collection. The only
+`storage`, `menus` and `activeTab`, has no host permissions and declares no data collection.
+Frequently visited sites need the optional `topSites` permission: Firefox asks for it when you turn
+the row on, and Tessera gives it back when you turn the row off. The list is read on each new tab and
+never stored or sent. The only
 network requests are the ones you configure: image URLs used as tile icons, and the links themselves.
 
 ## Import format
@@ -47,7 +52,7 @@ fields:
 {
   "app": "tessera",
   "version": 1,
-  "settings": { "theme": "auto", "tileSize": "m", "openIn": "same", "clock": true },
+  "settings": { "theme": "auto", "tileSize": "m", "openIn": "same", "clock": true, "topSites": false },
   "groups": [
     {
       "name": "Daily",

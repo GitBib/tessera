@@ -51,7 +51,8 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
       theme: form.elements.theme.value,
       tileSize: form.elements.tileSize.value,
       openIn: form.elements.openIn.value,
-      clock: form.elements.clock.checked
+      clock: form.elements.clock.checked,
+      topSites: form.elements.topSites.checked
     });
   });
 
@@ -125,6 +126,7 @@ export function fillSettingsForm(settings) {
   form.elements.tileSize.value = settings.tileSize;
   form.elements.openIn.value = settings.openIn;
   form.elements.clock.checked = settings.clock;
+  form.elements.topSites.checked = settings.topSites;
 }
 
 export function openSettings(settings) {

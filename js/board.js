@@ -211,6 +211,7 @@ const actions = {
     if (group) commit(ops.setCollapsed(app.board, groupId, !group.collapsed));
   },
   onImport: () => {
+    if (stillLoading()) return;
     openSettings(app.settings);
     openImportPicker();
   }
@@ -401,7 +402,14 @@ async function init() {
   };
   watchStorage({
     onBoard: (next, rev) => (app.confirmed ? onBoard(next, rev) : (pending.board = next)),
-    onSettings: (next) => (app.confirmed ? onSettings(next) : (pending.settings = next))
+    onSettings: (next) => {
+      if (app.confirmed) return onSettings(next);
+      pending.settings = next;
+      if (next.privacy && !app.settings.privacy) {
+        applySettings({ ...app.settings, privacy: true });
+        render();
+      }
+    }
   });
 
   const reading = Promise.all([loadBoard(), loadSettings()]);

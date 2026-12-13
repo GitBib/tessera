@@ -889,3 +889,20 @@ test("a change stored while the board is still being read is not lost", async ()
   assert.match(await page.evaluate(() => localStorage.getItem("tessera-board")), /Changed elsewhere/);
   await context.close();
 });
+
+test("privacy mode turned on while the board is still being read hides private groups at once", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, errors, label: "privacy-during-read" });
+  await context.addInitScript(...slowStorage(1500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  await page.evaluate(() => browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } }));
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  assert.equal(await page.locator("#privacy-toggle").getAttribute("aria-pressed"), "true");
+  await context.close();
+});

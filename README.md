@@ -44,7 +44,11 @@ Firefox Home cannot host widgets from add-ons, so Tessera takes over the new tab
 
 ## Privacy
 
-Tessera stores its data in `browser.storage.local` and sends nothing anywhere. It asks only for
+Tessera stores its data in `browser.storage.local` and sends nothing anywhere. A copy of the board
+and settings is also kept in the add-on's own page storage (`localStorage`), so a new tab can draw
+the board before Firefox answers; it is updated on every change and checked against
+`browser.storage.local` on each load. Boards larger than about 2 MB (many uploaded images) skip the
+copy and wait for Firefox instead. It asks only for
 `storage`, `menus` and `activeTab`, has no host permissions and declares no data collection.
 Frequently visited sites need the optional `topSites` permission: Firefox asks for it when you turn
 the row on, and Tessera gives it back when you turn the row off. To open new tabs instantly, the last

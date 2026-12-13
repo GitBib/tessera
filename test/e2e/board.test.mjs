@@ -765,3 +765,201 @@ test("a row built while one Firefox query failed is shown but not cached", async
   assert.ok(!(await page.evaluate(() => sessionStorage.getItem("__session") || "")).includes("topSitesCache"));
   await context.close();
 });
+
+function slowStorage(ms) {
+  return [
+    (delay) => {
+      const get = browser.storage.local.get;
+      browser.storage.local.get = async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return get(...args);
+      };
+    },
+    ms
+  ];
+}
+
+test("the board draws from its local copy while Firefox storage is slow, without moving", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "slow-storage" });
+  await context.addInitScript(() => {
+    window.__shifts = [];
+    new PerformanceObserver((list) => window.__shifts.push(...list.getEntries().map((entry) => entry.value))).observe({
+      type: "layout-shift",
+      buffered: true
+    });
+  });
+  await context.addInitScript(...slowStorage(1500));
+  const started = Date.now();
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.ok(Date.now() - started < 1000, "the board waited for Firefox storage");
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await page.waitForTimeout(1800);
+  assert.deepEqual(await page.evaluate(() => window.__shifts), []);
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await context.close();
+});
+
+test("an outdated local copy is replaced by what Firefox has stored", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "stale-copy" });
+  await page.evaluate(() => {
+    const board = JSON.parse(localStorage.getItem("tessera-board"));
+    board.groups[0].name = "Old name";
+    localStorage.setItem("tessera-board", JSON.stringify(board));
+    const settings = JSON.parse(localStorage.getItem("tessera-settings"));
+    localStorage.setItem("tessera-settings", JSON.stringify({ ...settings, privacy: false }));
+  });
+  await context.addInitScript(...slowStorage(500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Old name" }).count(), 1);
+  await page.waitForFunction(() => [...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Home"));
+  assert.equal(await page.locator(".group h2", { hasText: "Old name" }).count(), 0);
+  await context.close();
+});
+
+test("a private window ignores its own copy, so private groups never flash", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, settings: { privacy: true }, incognito: true, errors, label: "stale-privacy" });
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.evaluate(() => {
+    const settings = JSON.parse(localStorage.getItem("tessera-settings"));
+    localStorage.setItem("tessera-settings", JSON.stringify({ ...settings, privacy: false }));
+  });
+  await context.addInitScript(() => {
+    window.__flashed = false;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Monitoring")) window.__flashed = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await context.addInitScript(...slowStorage(300));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__flashed), false);
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await context.close();
+});
+
+test("changes made before Firefox storage answers are refused instead of overwriting newer data", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "early-edit" });
+  await page.evaluate(() => {
+    const board = JSON.parse(localStorage.getItem("tessera-board"));
+    board.groups[0].name = "Old name";
+    localStorage.setItem("tessera-board", JSON.stringify(board));
+  });
+  await context.addInitScript(...slowStorage(800));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.locator(".group-toggle").first().click();
+  await page.locator("#toast", { hasText: "still loading" }).waitFor();
+  await page.click("#open-settings");
+  await page.click("#edit-toggle");
+  assert.equal(await page.evaluate(() => document.getElementById("settings-dialog").open), false);
+  assert.equal(await page.evaluate(() => document.body.classList.contains("editing")), false);
+  await page.waitForFunction(() => [...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Home"));
+  const stored = await page.evaluate(() => window.__storage.board);
+  assert.equal(stored.groups[0].name, "Home");
+  assert.notEqual(stored.groups[0].collapsed, true);
+  await page.locator(".group-toggle").first().click();
+  await page.waitForFunction(() => window.__storage.board.groups[0].collapsed === true);
+  await context.close();
+});
+
+test("a change stored while the board is still being read is not lost", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "change-during-read" });
+  await context.addInitScript(() => {
+    const get = browser.storage.local.get;
+    browser.storage.local.get = async (...args) => {
+      const result = await get(...args);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return result;
+    };
+  });
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.evaluate(() => {
+    const board = structuredClone(window.__storage.board);
+    board.groups[0].name = "Changed elsewhere";
+    return browser.storage.local.set({ board });
+  });
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator(".group h2", { hasText: "Changed elsewhere" }).count(), 1);
+  assert.match(await page.evaluate(() => localStorage.getItem("tessera-board")), /Changed elsewhere/);
+  await context.close();
+});
+
+test("privacy mode turned on while the board is still being read hides private groups at once", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, errors, label: "privacy-during-read" });
+  await context.addInitScript(...slowStorage(1500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  await page.evaluate(() => browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } }));
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  assert.equal(await page.locator("#privacy-toggle").getAttribute("aria-pressed"), "true");
+  await context.close();
+});
+
+test("privacy mode switched on and off again while the board is read ends up off", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, errors, label: "privacy-flip-during-read" });
+  await context.addInitScript(...slowStorage(1200));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.evaluate(async () => {
+    await browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: false } });
+  });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  assert.equal(await page.locator("#privacy-toggle").getAttribute("aria-pressed"), "false");
+  await context.close();
+});
+
+test("a group marked private while the board is read disappears at once in privacy mode", async () => {
+  const { context, page } = await openBoard(browser, server, { settings: { privacy: true }, errors, label: "private-during-read" });
+  await context.addInitScript(...slowStorage(1500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  await page.evaluate(() => {
+    const board = structuredClone(window.__storage.board);
+    board.groups[1].private = true;
+    return browser.storage.local.set({ board });
+  });
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await context.close();
+});
+
+test("an own save that lands after another writer's change still wins on screen", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "own-after-external" });
+  await page.evaluate(() => {
+    const set = browser.storage.local.set;
+    const external = structuredClone(window.__storage.board);
+    external.groups[0].name = "From the menu";
+    browser.storage.local.set = async (items) => {
+      browser.storage.local.set = set;
+      await set({ board: external });
+      return set(items);
+    };
+  });
+  await page.locator(".group-toggle").first().click();
+  await page.waitForTimeout(300);
+  const stored = await page.evaluate(() => window.__storage.board);
+  assert.equal(stored.groups[0].collapsed, true);
+  assert.equal(await page.locator(".group.collapsed").count(), (await page.evaluate(() => window.__storage.board.groups.filter((group) => group.collapsed).length)));
+  assert.equal(await page.locator(".group h2", { hasText: stored.groups[0].name }).count(), 1);
+  await context.close();
+});

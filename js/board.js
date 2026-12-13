@@ -1,10 +1,10 @@
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
-import { cacheLayout, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
+import { cacheLayout, cachedBoardAndSettings, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
-import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
+import { DEFAULT_SETTINGS, emptyBoard, loadStoredBoard, normalizeLink, normalizeSettings } from "./schema.js";
 import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
@@ -20,6 +20,7 @@ import {
   requestTopSites,
   showsTopSites,
   topSitesQuery,
+  isPrivateWindow,
   watchTopSitesPermission,
   writeTopSitesCache
 } from "./top-sites.js";
@@ -31,8 +32,9 @@ const app = {
   topSitesTicket: 0,
   topSitesPending: false,
   topSitesPlaceholder: 0,
+  confirmed: false,
   editing: false,
-  revs: new Set()
+  revs: new Map()
 };
 
 const root = document.getElementById("board");
@@ -112,12 +114,18 @@ function render() {
 }
 
 async function commit(board, message, restore = null) {
+  if (stillLoading()) return;
   app.board = board;
   render();
   if (app.settings.privacy) refreshTopSites();
   const rev = crypto.randomUUID();
-  app.revs.add(rev);
-  await saveBoard(board, rev);
+  app.revs.set(rev, board);
+  try {
+    await saveBoard(board, rev);
+  } catch (error) {
+    app.revs.delete(rev);
+    throw error;
+  }
   if (!message) return;
   toast(message, restore ? { label: "Undo", run: () => commit(restore(app.board), "Restored") } : null);
 }
@@ -130,6 +138,7 @@ function deleteLink(linkId) {
 }
 
 async function editLink(link, groupId) {
+  if (stillLoading()) return;
   const result = await openTileDialog({ groups: shownGroups(), groupId, link });
   if (!result) return;
   if (result.deleted) {
@@ -156,6 +165,7 @@ const actions = {
   },
   onRemoveLink: deleteLink,
   onAddGroup: async () => {
+    if (stillLoading()) return;
     const name = await askGroupName({ title: "New group" });
     if (name) await commit(ops.addGroup(app.board, name).board);
   },
@@ -178,6 +188,7 @@ const actions = {
     commit(ops.setPrivate(app.board, groupId, hidden), hidden ? "The group will hide in privacy mode" : "The group stays visible in privacy mode");
   },
   onHideTopSite: (link) => {
+    if (stillLoading()) return;
     const hidden = [...app.settings.topSitesHidden.filter((url) => url !== link.url), link.url];
     storeSettings({ ...app.settings, topSitesHidden: hidden });
     toast("Site hidden from frequently visited", {
@@ -205,6 +216,7 @@ const actions = {
     if (group) commit(ops.setCollapsed(app.board, groupId, !group.collapsed));
   },
   onImport: () => {
+    if (stillLoading()) return;
     openSettings(app.settings);
     openImportPicker();
   }
@@ -233,12 +245,20 @@ async function refreshTopSites() {
     writeTopSitesCache(query, links);
     cacheTopSitesShown(links.length);
   }
+  if (!app.topSitesPlaceholder && JSON.stringify(links) === JSON.stringify(app.topSites)) return;
   app.topSites = links;
   app.topSitesPlaceholder = 0;
   render();
 }
 
+function stillLoading() {
+  if (app.confirmed) return false;
+  toast("The board is still loading, try again in a moment");
+  return true;
+}
+
 function storeSettings(settings) {
+  if (stillLoading()) return;
   applySettings(settings);
   render();
   saveSettings(settings);
@@ -251,6 +271,10 @@ function reportSettingsProblem(message) {
 }
 
 function changeSettings(next) {
+  if (stillLoading()) {
+    fillSettingsForm(app.settings);
+    return;
+  }
   const settings = app.topSitesPending ? { ...next, topSites: app.settings.topSites } : next;
   if (settings.topSites && !app.settings.topSites) {
     app.topSitesPending = true;
@@ -319,6 +343,22 @@ function wireKeyboard() {
   });
 }
 
+function allowedSettings(stored, permitted) {
+  return stored.topSites && !permitted ? { ...stored, topSites: false } : stored;
+}
+
+function showBoard(board, settings, topCache) {
+  if (hidesShownGroup(board)) concealPrivate();
+  app.board = board;
+  applySettings(settings);
+  const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
+  app.topSites = cached ? cached.links : [];
+  app.topSitesPlaceholder =
+    !cached && showsTopSites(settings) ? Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount) : 0;
+  render();
+  return cached;
+}
+
 async function init() {
   wireTileDialog();
   wireGroupForm();
@@ -345,27 +385,70 @@ async function init() {
   });
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
-  document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
+  document.getElementById("open-settings").addEventListener("click", () => {
+    if (!stillLoading()) openSettings(app.settings);
+  });
   privacyToggle.addEventListener("click", togglePrivacy);
   editToggle.addEventListener("click", () => {
+    if (stillLoading()) return;
     app.editing = !app.editing;
     render();
   });
 
-  const [board, stored, topCache] = await Promise.all([loadBoard(), loadSettings(), readTopSitesCache()]);
-  app.board = board;
-  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
-  applySettings(settings);
-  if (settings !== stored) {
+  const pending = {};
+  let drawn = false;
+  const onBoard = (next, rev) => {
+    const own = rev ? app.revs.get(rev) : undefined;
+    if (own) {
+      app.revs.delete(rev);
+      if (app.board === own || app.revs.size) return;
+    }
+    if (hidesShownGroup(next)) concealPrivate();
+    app.board = next;
+    render();
+    if (app.settings.privacy) refreshTopSites();
+  };
+  const onSettings = (next) => {
+    applySettings(next);
+    render();
+    refreshTopSites();
+  };
+  watchStorage({
+    onBoard: (next, rev) => {
+      if (app.confirmed) return onBoard(next, rev);
+      pending.board = next;
+      if (drawn) onBoard(next);
+    },
+    onSettings: (next) => {
+      if (app.confirmed) return onSettings(next);
+      pending.settings = next;
+      if (drawn) onSettings(next);
+    }
+  });
+
+  const reading = Promise.all([loadBoard(), loadSettings()]);
+  const topCache = await readTopSitesCache();
+  const permittedEarly = await canReadTopSites();
+  const copy = isPrivateWindow() ? null : cachedBoardAndSettings();
+  let cached = null;
+  if (copy) {
+    const earlyStored = pending.settings ?? normalizeSettings(copy.settings);
+    cached = showBoard(pending.board ?? loadStoredBoard(copy.board), allowedSettings(earlyStored, permittedEarly), topCache);
+    drawn = true;
+  }
+  const [readBoard, readSettings] = await reading;
+  const permitted = await canReadTopSites();
+  const board = pending.board ?? readBoard;
+  const stored = pending.settings ?? readSettings;
+  const settings = allowedSettings(stored, permitted);
+  if (!drawn || JSON.stringify([app.board, app.settings]) !== JSON.stringify([board, settings])) {
+    cached = showBoard(board, settings, topCache);
+  }
+  app.confirmed = true;
+  if (stored.topSites && !settings.topSites) {
     saveSettings(settings);
     clearTopSitesCache();
   }
-  const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
-  if (cached) app.topSites = cached.links;
-  else if (showsTopSites(settings)) {
-    app.topSitesPlaceholder = Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount);
-  }
-  render();
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {
@@ -374,21 +457,6 @@ async function init() {
       return;
     }
     refreshTopSites();
-  });
-
-  watchStorage({
-    onBoard: (next, rev) => {
-      if (rev && app.revs.delete(rev)) return;
-      if (hidesShownGroup(next)) concealPrivate();
-      app.board = next;
-      render();
-      if (app.settings.privacy) refreshTopSites();
-    },
-    onSettings: (next) => {
-      applySettings(next);
-      render();
-      refreshTopSites();
-    }
   });
 
   if (!cached?.fresh) await refreshTopSites();

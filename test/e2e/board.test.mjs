@@ -589,3 +589,40 @@ test("replacing the board from a backup keeps privacy mode", async () => {
   assert.equal(await page.locator(".top-sites").count(), 0);
   await context.close();
 });
+
+for (const [name, settings] of [
+  ["with the clock and frequently visited sites", { topSites: true }],
+  ["without the clock", { clock: false, topSites: true }],
+  ["on an empty board", {}]
+]) {
+  test(`reloading the board moves nothing on screen ${name}`, async () => {
+    const { context, page } = await openBoard(browser, server, {
+      board: name === "on an empty board" ? { groups: [] } : demo,
+      settings,
+      topSites: demoTopSites,
+      granted: ["topSites"],
+      errors,
+      label: "stable"
+    });
+    await context.addInitScript(() => {
+      window.__shifts = [];
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          window.__shifts.push(entry.sources.map((source) => source.node?.id || source.node?.className || "?").join(","));
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+      const slow = (fn) => async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return fn(...args);
+      };
+      browser.storage.local.get = slow(browser.storage.local.get);
+      browser.topSites.get = slow(browser.topSites.get);
+      browser.permissions.contains = slow(browser.permissions.contains);
+    });
+    await page.reload();
+    await page.waitForSelector("#board:not([aria-busy])");
+    await page.waitForTimeout(400);
+    assert.deepEqual(await page.evaluate(() => window.__shifts), []);
+    await context.close();
+  });
+}

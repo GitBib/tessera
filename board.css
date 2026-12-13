@@ -189,6 +189,7 @@ select {
 }
 
 .clock-date {
+  min-height: 1lh;
   padding-left: 0.2em;
   color: var(--muted);
   font-size: 16px;
@@ -204,16 +205,20 @@ select {
   letter-spacing: -0.01em;
 }
 
-.no-clock .clock {
+[data-clock="off"] .clock {
   display: none;
 }
 
-.no-clock .brand {
+[data-clock="off"] .brand {
   display: flex;
 }
 
-.no-clock .top {
+[data-clock="off"] .top {
   align-items: center;
+}
+
+[data-empty="yes"] #edit-toggle:not(.primary) {
+  display: none;
 }
 
 .toolbar {

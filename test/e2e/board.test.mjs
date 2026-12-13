@@ -214,7 +214,7 @@ test("frequently visited sites appear after Firefox grants access", async () => 
   assert.equal(await page.evaluate(() => window.__permission.requests), 1);
   assert.deepEqual(await page.evaluate(() => window.__topSitesOptions), { newtab: true, includeFavicon: true, limit: 8 });
   const names = await page.locator(".top-sites .tile-name").allTextContents();
-  assert.deepEqual(names, ["Wikipedia", "YouTube", "Reddit", "Mastodon", "Grafana board", "news.example.org", "Weather"]);
+  assert.deepEqual(names, ["Wikipedia", "YouTube", "Grafana board", "Mastodon", "news.example.org"]);
   assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, true);
   assert.ok(await page.isChecked('input[name="topSites"]'));
   await page.keyboard.press("Escape");
@@ -233,7 +233,8 @@ test("declining access keeps the switch off", async () => {
   const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, answer: false, errors, label: "top-sites-declined" });
   await page.click("#open-settings");
   await page.click(topSitesSwitch);
-  await page.waitForSelector("#toast.visible");
+  await page.waitForFunction(() => document.getElementById("top-sites-error").textContent !== "");
+  assert.ok(await page.isVisible("#top-sites-error"));
   assert.equal(await page.isChecked('input[name="topSites"]'), false);
   assert.equal(await page.locator(".top-sites").count(), 0);
   assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
@@ -311,5 +312,38 @@ test("a private window never reads or shows frequently visited sites", async () 
 test("the privacy button stays hidden while frequently visited sites are off", async () => {
   const { context, page } = await openBoard(browser, server, { errors, label: "privacy-hidden" });
   assert.equal(await page.isHidden("#privacy-toggle"), true);
+  await context.close();
+});
+
+test("a permission revoked while no board was open switches the row off on the next tab", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    errors,
+    label: "revoked-offline"
+  });
+  await page.waitForFunction(() => window.__storage.settings.topSites === false);
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await page.click("#open-settings");
+  assert.equal(await page.isChecked('input[name="topSites"]'), false);
+  await context.close();
+});
+
+test("searching an empty board with frequently visited sites reports no matches", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    board: { groups: [] },
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "empty-search"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.keyboard.press("/");
+  await page.keyboard.type("zzz-nothing");
+  assert.ok(await page.isVisible(".no-results"));
+  assert.equal(await page.isVisible(".empty"), false);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.isVisible(".empty"));
   await context.close();
 });

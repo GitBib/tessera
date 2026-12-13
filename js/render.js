@@ -104,7 +104,7 @@ export function renderBoard(root, { board, settings, editing, actions, topSites 
   root.removeAttribute("aria-busy");
   const top = !editing && topSites.length ? topSitesSection(topSites, settings) : null;
   if (!board.groups.length) {
-    root.replaceChildren(...[top, emptyState(actions)].filter(Boolean));
+    root.replaceChildren(...(top ? [top, emptyState(actions), h("p", { class: "no-results", hidden: true })] : [emptyState(actions)]));
     return;
   }
   const total = board.groups.length;

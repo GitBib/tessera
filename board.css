@@ -686,6 +686,10 @@ a.tile:active {
   text-align: center;
 }
 
+.searching .empty {
+  display: none;
+}
+
 .empty {
   display: flex;
   flex-direction: column;

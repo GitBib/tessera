@@ -45,6 +45,7 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
 
   form.addEventListener("change", (event) => {
     if (event.target === fileInput) return;
+    showSettingsError("");
     const { settings } = getState();
     onSettings({
       ...settings,
@@ -117,6 +118,7 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
   dialog.addEventListener("close", () => {
     resetImport();
     error.textContent = "";
+    showSettingsError("");
   });
 }
 
@@ -127,6 +129,10 @@ export function fillSettingsForm(settings) {
   form.elements.openIn.value = settings.openIn;
   form.elements.clock.checked = settings.clock;
   form.elements.topSites.checked = settings.topSites;
+}
+
+export function showSettingsError(message) {
+  document.getElementById("top-sites-error").textContent = message;
 }
 
 export function openSettings(settings) {

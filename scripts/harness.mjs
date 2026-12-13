@@ -14,13 +14,13 @@ const site = (title, host, icon = "") => ({ type: "url", url: `https://${host}/`
 export const demoTopSites = [
   site("Wikipedia", "en.wikipedia.org"),
   site("YouTube", "www.youtube.com", "youtube"),
-  site("Reddit", "www.reddit.com", "reddit"),
-  site("Mastodon", "mastodon.social", "mastodon"),
-  { type: "search", url: "https://www.google.com/", title: "@google" },
-  site("Grafana board", "grafana.example.net", "grafana"),
-  site("", "news.example.org"),
-  site("Wikipedia again", "en.wikipedia.org"),
   { type: "url", url: "javascript:alert(1)", title: "Script" },
+  site("Grafana board", "grafana.example.net", "grafana"),
+  { type: "search", url: "https://www.google.com/", title: "@google" },
+  site("Wikipedia again", "en.wikipedia.org"),
+  site("Mastodon", "mastodon.social", "mastodon"),
+  site("", "news.example.org"),
+  site("Reddit", "www.reddit.com", "reddit"),
   site("Weather", "weather.example.com")
 ];
 
@@ -96,7 +96,7 @@ function stub({ board, settings, topSites, granted, answer, incognito }) {
       async get(options) {
         if (!allowed.has("topSites")) throw new Error("Missing topSites permission");
         window.__topSitesOptions = options;
-        return clone(topSites);
+        return clone(topSites).slice(0, options.limit);
       }
     },
     storage: {

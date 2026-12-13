@@ -5,7 +5,7 @@ import { glyph } from "./dom.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
-import { fillSettingsForm, openImportPicker, openSettings, wireSettings } from "./settings-dialog.js";
+import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
@@ -24,6 +24,7 @@ const app = {
   settings: { ...DEFAULT_SETTINGS },
   topSites: [],
   topSitesTicket: 0,
+  topSitesPending: false,
   editing: false,
   revs: new Set()
 };
@@ -167,13 +168,21 @@ function storeSettings(settings) {
   refreshTopSites();
 }
 
-function changeSettings(settings) {
+function reportSettingsProblem(message) {
+  if (document.getElementById("settings-dialog").open) showSettingsError(message);
+  else toast(message);
+}
+
+function changeSettings(next) {
+  const settings = app.topSitesPending ? { ...next, topSites: app.settings.topSites } : next;
   if (settings.topSites && !app.settings.topSites) {
+    app.topSitesPending = true;
     requestTopSites()
       .catch(() => false)
       .then((granted) => {
-        storeSettings({ ...settings, topSites: granted });
-        if (!granted) toast("Firefox did not allow access to frequently visited sites");
+        app.topSitesPending = false;
+        storeSettings({ ...app.settings, topSites: granted });
+        if (!granted) reportSettingsProblem("Firefox did not allow access to frequently visited sites");
       });
     return;
   }
@@ -260,12 +269,11 @@ async function init() {
     render();
   });
 
-  const [board, settings] = await Promise.all([loadBoard(), loadSettings()]);
+  const [board, stored] = await Promise.all([loadBoard(), loadSettings()]);
   app.board = board;
-  app.topSites = await readTopSites(settings);
+  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
   applySettings(settings);
-  render();
-  startClock();
+  if (settings !== stored) saveSettings(settings);
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {
@@ -288,6 +296,8 @@ async function init() {
     }
   });
 
+  await refreshTopSites();
+  startClock();
   if (location.hash === "#settings") openSettings(app.settings);
 }
 

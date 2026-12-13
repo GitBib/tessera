@@ -1,6 +1,6 @@
 import { cacheLayout } from "./js/layout-cache.js";
 import { addToInbox } from "./js/ops.js";
-import { normalizeLink } from "./js/schema.js";
+import { loadStoredBoard, normalizeLink, normalizeSettings } from "./js/schema.js";
 import { loadBoard, loadSettings, saveBoard } from "./js/store.js";
 import { clearTopSitesCache } from "./js/top-sites.js";
 
@@ -43,7 +43,11 @@ browser.permissions.onRemoved.addListener((removed) => {
   if (removed.permissions?.includes("topSites")) clearTopSitesCache();
 });
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.board || changes.settings)) cacheStoredLayout();
+  if (area !== "local") return;
+  cacheLayout({
+    board: changes.board ? loadStoredBoard(changes.board.newValue) : null,
+    settings: changes.settings ? normalizeSettings(changes.settings.newValue) : null
+  });
 });
 browser.runtime.onStartup.addListener(createMenus);
 

@@ -854,6 +854,10 @@ test("changes made before Firefox storage answers are refused instead of overwri
   await page.waitForSelector("#board:not([aria-busy])");
   await page.locator(".group-toggle").first().click();
   await page.locator("#toast", { hasText: "still loading" }).waitFor();
+  await page.click("#open-settings");
+  await page.click("#edit-toggle");
+  assert.equal(await page.evaluate(() => document.getElementById("settings-dialog").open), false);
+  assert.equal(await page.evaluate(() => document.body.classList.contains("editing")), false);
   await page.waitForFunction(() => [...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Home"));
   const stored = await page.evaluate(() => window.__storage.board);
   assert.equal(stored.groups[0].name, "Home");

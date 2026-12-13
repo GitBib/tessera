@@ -181,6 +181,7 @@ const actions = {
     commit(ops.setPrivate(app.board, groupId, hidden), hidden ? "The group will hide in privacy mode" : "The group stays visible in privacy mode");
   },
   onHideTopSite: (link) => {
+    if (stillLoading()) return;
     const hidden = [...app.settings.topSitesHidden.filter((url) => url !== link.url), link.url];
     storeSettings({ ...app.settings, topSitesHidden: hidden });
     toast("Site hidden from frequently visited", {
@@ -261,6 +262,10 @@ function reportSettingsProblem(message) {
 }
 
 function changeSettings(next) {
+  if (stillLoading()) {
+    fillSettingsForm(app.settings);
+    return;
+  }
   const settings = app.topSitesPending ? { ...next, topSites: app.settings.topSites } : next;
   if (settings.topSites && !app.settings.topSites) {
     app.topSitesPending = true;
@@ -368,9 +373,12 @@ async function init() {
   });
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
-  document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
+  document.getElementById("open-settings").addEventListener("click", () => {
+    if (!stillLoading()) openSettings(app.settings);
+  });
   privacyToggle.addEventListener("click", togglePrivacy);
   editToggle.addEventListener("click", () => {
+    if (stillLoading()) return;
     app.editing = !app.editing;
     render();
   });

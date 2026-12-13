@@ -1,6 +1,7 @@
+import { cacheLayout } from "./js/layout-cache.js";
 import { addToInbox } from "./js/ops.js";
 import { normalizeLink } from "./js/schema.js";
-import { loadBoard, saveBoard } from "./js/store.js";
+import { loadBoard, loadSettings, saveBoard } from "./js/store.js";
 
 const MENU_ID = "tessera-add";
 const BADGE_MS = 1800;
@@ -30,7 +31,13 @@ async function flashBadge(tabId, text) {
   setTimeout(() => browser.action.setBadgeText({ text: "", tabId }), BADGE_MS);
 }
 
+async function cacheStoredLayout() {
+  const [board, settings] = await Promise.all([loadBoard(), loadSettings()]);
+  cacheLayout({ board, settings });
+}
+
 browser.runtime.onInstalled.addListener(createMenus);
+browser.runtime.onInstalled.addListener(cacheStoredLayout);
 browser.runtime.onStartup.addListener(createMenus);
 
 browser.menus.onClicked.addListener(async (info, tab) => {
@@ -41,7 +48,10 @@ browser.menus.onClicked.addListener(async (info, tab) => {
     return;
   }
   const { board, added } = addToInbox(await loadBoard(), link);
-  if (added) await saveBoard(board);
+  if (added) {
+    await saveBoard(board);
+    cacheLayout({ board });
+  }
   await flashBadge(tab?.id, added ? "+1" : "✓");
 });
 

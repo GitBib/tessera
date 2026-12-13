@@ -1,11 +1,9 @@
-const LOCALE = "en-GB";
-
-export function startClock() {
+{
   const hours = document.getElementById("clock-hours");
   const minutes = document.getElementById("clock-minutes");
   const time = document.getElementById("clock-time");
   const date = document.getElementById("clock-date");
-  const dateFormat = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+  const dateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
   let timer = 0;
 
   const tick = () => {

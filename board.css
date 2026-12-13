@@ -156,6 +156,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .clock-time {
@@ -190,7 +191,10 @@ select {
 
 .clock-date {
   min-height: 1lh;
+  overflow: hidden;
   padding-left: 0.2em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 16px;
   font-weight: 500;

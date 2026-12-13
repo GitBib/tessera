@@ -1,7 +1,7 @@
-import { startClock } from "./clock.js";
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
+import { cacheLayout } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
@@ -55,10 +55,8 @@ function applySettings(settings) {
   const html = document.documentElement;
   html.dataset.theme = settings.theme;
   html.dataset.size = settings.tileSize;
-  localStorage.setItem("tessera-theme", settings.theme);
   html.dataset.clock = settings.clock ? "on" : "off";
-  localStorage.setItem("tessera-size", settings.tileSize);
-  localStorage.setItem("tessera-clock", html.dataset.clock);
+  cacheLayout({ settings });
   fillSettingsForm(settings);
   if (!showsTopSites(settings)) app.topSites = [];
 }
@@ -88,7 +86,7 @@ function updateEditToggle() {
   const empty = app.board.groups.length ? "no" : "yes";
   editToggle.hidden = empty === "yes" && !app.editing;
   document.documentElement.dataset.empty = empty;
-  localStorage.setItem("tessera-empty", empty);
+  cacheLayout({ board: app.board });
   document.body.classList.toggle("editing", app.editing);
 }
 
@@ -322,7 +320,6 @@ async function init() {
     app.editing = !app.editing;
     render();
   });
-  startClock();
   updatePrivacyToggle();
 
   const [board, stored] = await Promise.all([loadBoard(), loadSettings()]);

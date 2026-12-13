@@ -590,15 +590,17 @@ test("replacing the board from a backup keeps privacy mode", async () => {
   await context.close();
 });
 
-for (const [name, settings] of [
+for (const [name, settings, viewport] of [
   ["with the clock and frequently visited sites", { topSites: true }],
   ["without the clock", { clock: false, topSites: true }],
-  ["on an empty board", {}]
+  ["on an empty board", {}],
+  ["in a window where the date wraps", { topSites: true }, { width: 760, height: 900 }]
 ]) {
   test(`reloading the board moves nothing on screen ${name}`, async () => {
     const { context, page } = await openBoard(browser, server, {
       board: name === "on an empty board" ? { groups: [] } : demo,
       settings,
+      viewport,
       topSites: demoTopSites,
       granted: ["topSites"],
       errors,

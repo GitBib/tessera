@@ -133,6 +133,7 @@ function deleteLink(linkId) {
 }
 
 async function editLink(link, groupId) {
+  if (stillLoading()) return;
   const result = await openTileDialog({ groups: shownGroups(), groupId, link });
   if (!result) return;
   if (result.deleted) {
@@ -159,6 +160,7 @@ const actions = {
   },
   onRemoveLink: deleteLink,
   onAddGroup: async () => {
+    if (stillLoading()) return;
     const name = await askGroupName({ title: "New group" });
     if (name) await commit(ops.addGroup(app.board, name).board);
   },
@@ -237,6 +239,7 @@ async function refreshTopSites() {
     writeTopSitesCache(query, links);
     cacheTopSitesShown(links.length);
   }
+  if (!links.length && !app.topSites.length && !app.topSitesPlaceholder) return;
   app.topSites = links;
   app.topSitesPlaceholder = 0;
   render();
@@ -383,11 +386,32 @@ async function init() {
     render();
   });
 
+  const pending = {};
+  const onBoard = (next, rev) => {
+    if (rev && app.revs.delete(rev)) return;
+    if (hidesShownGroup(next)) concealPrivate();
+    app.board = next;
+    render();
+    if (app.settings.privacy) refreshTopSites();
+  };
+  const onSettings = (next) => {
+    applySettings(next);
+    render();
+    refreshTopSites();
+  };
+  watchStorage({
+    onBoard: (next, rev) => (app.confirmed ? onBoard(next, rev) : (pending.board = next)),
+    onSettings: (next) => (app.confirmed ? onSettings(next) : (pending.settings = next))
+  });
+
   const reading = Promise.all([loadBoard(), loadSettings()]);
   const topCache = await readTopSitesCache();
   const copy = isPrivateWindow() ? null : cachedBoardAndSettings();
   const early = copy && (await showBoard(loadStoredBoard(copy.board), normalizeSettings(copy.settings), topCache));
-  const [board, stored] = await reading;
+  const [readBoard, readSettings] = await reading;
+  const taken = { ...pending };
+  const board = taken.board ?? readBoard;
+  const stored = taken.settings ?? readSettings;
   const same = early && JSON.stringify([early.board, early.stored]) === JSON.stringify([board, stored]);
   const { settings, cached } = same ? early : await showBoard(board, stored, topCache);
   app.confirmed = true;
@@ -395,6 +419,8 @@ async function init() {
     saveSettings(settings);
     clearTopSitesCache();
   }
+  if (pending.board && pending.board !== taken.board) onBoard(pending.board);
+  if (pending.settings && pending.settings !== taken.settings) onSettings(pending.settings);
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {
@@ -403,21 +429,6 @@ async function init() {
       return;
     }
     refreshTopSites();
-  });
-
-  watchStorage({
-    onBoard: (next, rev) => {
-      if (rev && app.revs.delete(rev)) return;
-      if (hidesShownGroup(next)) concealPrivate();
-      app.board = next;
-      render();
-      if (app.settings.privacy) refreshTopSites();
-    },
-    onSettings: (next) => {
-      applySettings(next);
-      render();
-      refreshTopSites();
-    }
   });
 
   if (!cached?.fresh) await refreshTopSites();

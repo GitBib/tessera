@@ -866,3 +866,26 @@ test("changes made before Firefox storage answers are refused instead of overwri
   await page.waitForFunction(() => window.__storage.board.groups[0].collapsed === true);
   await context.close();
 });
+
+test("a change stored while the board is still being read is not lost", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "change-during-read" });
+  await context.addInitScript(() => {
+    const get = browser.storage.local.get;
+    browser.storage.local.get = async (...args) => {
+      const result = await get(...args);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return result;
+    };
+  });
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.evaluate(() => {
+    const board = structuredClone(window.__storage.board);
+    board.groups[0].name = "Changed elsewhere";
+    return browser.storage.local.set({ board });
+  });
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator(".group h2", { hasText: "Changed elsewhere" }).count(), 1);
+  assert.match(await page.evaluate(() => localStorage.getItem("tessera-board")), /Changed elsewhere/);
+  await context.close();
+});

@@ -192,7 +192,7 @@ function changeSettings(next) {
 
 function importBoard(mode, data) {
   if (mode === "replace") {
-    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites });
+    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites, privacy: app.settings.privacy });
     commit(data.board, `Imported ${countLinks(data.stats.links)}`);
     return;
   }

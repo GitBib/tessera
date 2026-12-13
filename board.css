@@ -686,7 +686,7 @@ a.tile:active {
   text-align: center;
 }
 
-.searching .empty {
+.searching .top-sites ~ .empty {
   display: none;
 }
 

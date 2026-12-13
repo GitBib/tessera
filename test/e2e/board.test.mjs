@@ -347,3 +347,31 @@ test("searching an empty board with frequently visited sites reports no matches"
   assert.ok(await page.isVisible(".empty"));
   await context.close();
 });
+
+test("searching an empty board without the row keeps the first-run panel", async () => {
+  const { context, page } = await openBoard(browser, server, { board: { groups: [] }, errors, label: "empty-search-plain" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("zzz");
+  assert.ok(await page.isVisible(".empty"));
+  await context.close();
+});
+
+test("replacing the board from a backup keeps privacy mode", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true, privacy: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "import-privacy"
+  });
+  await page.click("#open-settings");
+  const backup = { app: "tessera", version: 1, settings: { theme: "dark" }, groups: [{ name: "Restored", links: [{ name: "Docs", url: "https://docs.example.org/" }] }] };
+  await page.setInputFiles("#import-file", { name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await page.click("#import-replace");
+  await page.click("#confirm-ok");
+  await page.waitForFunction(() => window.__storage.settings.theme === "dark");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, true);
+  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await context.close();
+});

@@ -1,9 +1,9 @@
 import { startClock } from "./clock.js";
-import { askGroupName, confirmAction, toast, wireGroupForm } from "./dialogs.js";
+import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
 import * as ops from "./ops.js";
-import { applyFilter, renderBoard } from "./render.js";
+import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
 import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
@@ -11,8 +11,8 @@ import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
 import {
   canReadTopSites,
-  isPrivateWindow,
   loadTopSites,
+  privateHosts,
   releaseTopSites,
   requestTopSites,
   showsTopSites,
@@ -34,8 +34,24 @@ const search = document.getElementById("search");
 const editToggle = document.getElementById("edit-toggle");
 const privacyToggle = document.getElementById("privacy-toggle");
 
+function concealPrivate() {
+  hideToast();
+  search.value = "";
+  for (const dialog of document.querySelectorAll("dialog[open]")) {
+    if (dialog.id !== "settings-dialog") dialog.close();
+  }
+}
+
+function hidesShownGroup(next) {
+  if (!app.settings.privacy) return false;
+  const shown = new Set(shownGroups().map((group) => group.id));
+  return next.groups.some((group) => group.private && shown.has(group.id));
+}
+
 function applySettings(settings) {
+  const hiding = settings.privacy && !app.settings.privacy;
   app.settings = settings;
+  if (hiding) concealPrivate();
   const html = document.documentElement;
   html.dataset.theme = settings.theme;
   html.dataset.size = settings.tileSize;
@@ -47,13 +63,21 @@ function applySettings(settings) {
 }
 
 function updatePrivacyToggle() {
-  const hidden = app.settings.privacy;
-  const label = hidden ? "Show frequently visited sites" : "Hide frequently visited sites";
-  privacyToggle.replaceChildren(glyph(hidden ? "eyeOff" : "eye"));
-  privacyToggle.title = label;
+  const on = app.settings.privacy;
+  const label = on ? "Turn off privacy mode" : "Turn on privacy mode";
+  privacyToggle.replaceChildren(glyph(on ? "eyeOff" : "eye"));
+  privacyToggle.title = on ? `${label}: hidden groups are back` : `${label}: hide private groups`;
   privacyToggle.setAttribute("aria-label", label);
-  privacyToggle.setAttribute("aria-pressed", String(hidden));
-  privacyToggle.hidden = !app.settings.topSites || isPrivateWindow();
+  privacyToggle.setAttribute("aria-pressed", String(on));
+  privacyToggle.classList.toggle("active", on);
+}
+
+function togglePrivacy() {
+  changeSettings({ ...app.settings, privacy: !app.settings.privacy });
+}
+
+function shownGroups() {
+  return visibleGroups(app.board, app.settings);
 }
 
 function updateEditToggle() {
@@ -74,6 +98,7 @@ function render() {
 async function commit(board, message, restore = null) {
   app.board = board;
   render();
+  if (app.settings.privacy) refreshTopSites();
   const rev = crypto.randomUUID();
   app.revs.add(rev);
   await saveBoard(board, rev);
@@ -89,7 +114,7 @@ function deleteLink(linkId) {
 }
 
 async function editLink(link, groupId) {
-  const result = await openTileDialog({ groups: app.board.groups, groupId, link });
+  const result = await openTileDialog({ groups: shownGroups(), groupId, link });
   if (!result) return;
   if (result.deleted) {
     await deleteLink(link.id);
@@ -108,7 +133,7 @@ async function editLink(link, groupId) {
 }
 
 const actions = {
-  onAddLink: (groupId) => editLink(null, typeof groupId === "string" ? groupId : app.board.groups[0]?.id),
+  onAddLink: (groupId) => editLink(null, typeof groupId === "string" ? groupId : shownGroups()[0]?.id),
   onEditLink: (linkId) => {
     const found = ops.findLink(app.board, linkId);
     if (found) editLink(found.link, found.group.id);
@@ -123,7 +148,27 @@ const actions = {
     const name = group && (await askGroupName({ title: "Rename group", value: group.name }));
     if (name) await commit(ops.renameGroup(app.board, groupId, name));
   },
-  onMoveGroup: (groupId, delta) => commit(ops.moveGroup(app.board, groupId, delta)),
+  onMoveGroup: (groupId, delta) => {
+    const shown = shownGroups();
+    const neighbor = shown[shown.findIndex((group) => group.id === groupId) + delta];
+    if (!neighbor) return;
+    const indexOf = (id) => app.board.groups.findIndex((group) => group.id === id);
+    commit(ops.moveGroup(app.board, groupId, indexOf(neighbor.id) - indexOf(groupId)));
+  },
+  onTogglePrivate: (groupId) => {
+    const group = app.board.groups.find((item) => item.id === groupId);
+    if (!group) return;
+    const hidden = !group.private;
+    commit(ops.setPrivate(app.board, groupId, hidden), hidden ? "The group will hide in privacy mode" : "The group stays visible in privacy mode");
+  },
+  onHideTopSite: (link) => {
+    const hidden = [...app.settings.topSitesHidden.filter((url) => url !== link.url), link.url];
+    storeSettings({ ...app.settings, topSitesHidden: hidden });
+    toast("Site hidden from frequently visited", {
+      label: "Undo",
+      run: () => storeSettings({ ...app.settings, topSitesHidden: app.settings.topSitesHidden.filter((url) => url !== link.url) })
+    });
+  },
   onRemoveGroup: async (groupId) => {
     const group = app.board.groups.find((item) => item.id === groupId);
     if (!group) return;
@@ -150,7 +195,9 @@ const actions = {
 };
 
 function readTopSites(settings) {
-  return showsTopSites(settings) ? loadTopSites().catch(() => []) : Promise.resolve([]);
+  if (!showsTopSites(settings)) return Promise.resolve([]);
+  const exclude = settings.privacy ? privateHosts(app.board) : [];
+  return loadTopSites({ count: settings.topSitesCount, hidden: settings.topSitesHidden, exclude }).catch(() => []);
 }
 
 async function refreshTopSites() {
@@ -192,7 +239,10 @@ function changeSettings(next) {
 
 function importBoard(mode, data) {
   if (mode === "replace") {
-    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites, privacy: app.settings.privacy });
+    if (data.settings) {
+      const { topSites, privacy, topSitesHidden } = app.settings;
+      changeSettings({ ...data.settings, topSites, privacy, topSitesHidden });
+    }
     commit(data.board, `Imported ${countLinks(data.stats.links)}`);
     return;
   }
@@ -257,13 +307,13 @@ async function init() {
         toast("Only http and https links can be added");
         return;
       }
-      editLink({ ...link, id: undefined }, groupId || app.board.groups[0]?.id);
+      editLink({ ...link, id: undefined }, groupId || shownGroups()[0]?.id);
     }
   });
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
   document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
-  privacyToggle.addEventListener("click", () => changeSettings({ ...app.settings, privacy: !app.settings.privacy }));
+  privacyToggle.addEventListener("click", togglePrivacy);
   editToggle.addEventListener("click", () => {
     app.editing = !app.editing;
     render();
@@ -286,8 +336,10 @@ async function init() {
   watchStorage({
     onBoard: (next, rev) => {
       if (rev && app.revs.delete(rev)) return;
+      if (hidesShownGroup(next)) concealPrivate();
       app.board = next;
       render();
+      if (app.settings.privacy) refreshTopSites();
     },
     onSettings: (next) => {
       applySettings(next);

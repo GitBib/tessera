@@ -10,8 +10,11 @@ export const LIMITS = Object.freeze({
   description: 160,
   group: 60,
   url: 2048,
-  dataUrl: 262144
+  dataUrl: 262144,
+  hiddenSites: 500
 });
+
+export const TOP_SITES_COUNT = Object.freeze({ min: 2, max: 16 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: "auto",
@@ -19,13 +22,18 @@ export const DEFAULT_SETTINGS = Object.freeze({
   openIn: "same",
   clock: true,
   topSites: false,
+  topSitesCount: 8,
+  topSitesOpenIn: "same",
+  topSitesPrivate: true,
+  topSitesHidden: Object.freeze([]),
   privacy: false
 });
 
 const CHOICES = Object.freeze({
   theme: ["auto", "light", "dark"],
   tileSize: ["s", "m", "l"],
-  openIn: ["same", "new"]
+  openIn: ["same", "new"],
+  topSitesOpenIn: ["same", "new"]
 });
 
 const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -111,6 +119,7 @@ export function normalizeGroup(raw, { keepIds = false } = {}) {
       id: keptId(raw, keepIds),
       name: text(raw.name ?? raw.title, LIMITS.group) || UNTITLED_GROUP,
       collapsed: raw.collapsed === true,
+      private: raw.private === true,
       links
     },
     skipped: list.length - links.length
@@ -142,6 +151,11 @@ export function normalizeSettings(raw) {
   if (typeof source.clock === "boolean") settings.clock = source.clock;
   if (typeof source.topSites === "boolean") settings.topSites = source.topSites;
   if (typeof source.privacy === "boolean") settings.privacy = source.privacy;
+  if (typeof source.topSitesPrivate === "boolean") settings.topSitesPrivate = source.topSitesPrivate;
+  const count = source.topSitesCount;
+  if (Number.isInteger(count) && count >= TOP_SITES_COUNT.min && count <= TOP_SITES_COUNT.max) settings.topSitesCount = count;
+  const hidden = Array.isArray(source.topSitesHidden) ? source.topSitesHidden.map(safeUrl).filter(Boolean) : [];
+  settings.topSitesHidden = [...new Set(hidden)].slice(-LIMITS.hiddenSites);
   return settings;
 }
 
@@ -166,15 +180,22 @@ export function parseImport(content) {
   return { board, settings, stats: { groups: board.groups.length, links, skipped } };
 }
 
+function sharedSettings(settings) {
+  const shared = normalizeSettings(settings);
+  delete shared.topSitesHidden;
+  return shared;
+}
+
 export function exportData(board, settings) {
   return {
     app: EXPORT_APP,
     version: EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
-    settings: normalizeSettings(settings),
+    settings: sharedSettings(settings),
     groups: board.groups.map((group) => ({
       name: group.name,
       collapsed: group.collapsed,
+      private: group.private === true,
       links: group.links.map(({ name, url, description, icon }) => ({ name, url, description, icon }))
     }))
   };

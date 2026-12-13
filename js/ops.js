@@ -22,7 +22,7 @@ export function linkCount(board) {
 
 export function addGroup(board, name) {
   const next = copy(board);
-  const group = { id: createId(), name: name.trim().slice(0, LIMITS.group) || UNTITLED_GROUP, collapsed: false, links: [] };
+  const group = { id: createId(), name: name.trim().slice(0, LIMITS.group) || UNTITLED_GROUP, collapsed: false, private: false, links: [] };
   next.groups.push(group);
   return { board: next, group };
 }
@@ -48,6 +48,13 @@ export function moveGroup(board, groupId, delta) {
 export function removeGroup(board, groupId) {
   const next = copy(board);
   next.groups = next.groups.filter((item) => item.id !== groupId);
+  return next;
+}
+
+export function setPrivate(board, groupId, hidden) {
+  const next = copy(board);
+  const group = next.groups.find((item) => item.id === groupId);
+  if (group) group.private = hidden;
   return next;
 }
 
@@ -126,7 +133,7 @@ export function addToInbox(board, link) {
   const next = copy(board);
   let group = next.groups.find((item) => sameName(item.name, NEW_GROUP_NAME));
   if (!group) {
-    group = { id: createId(), name: NEW_GROUP_NAME, collapsed: false, links: [] };
+    group = { id: createId(), name: NEW_GROUP_NAME, collapsed: false, private: false, links: [] };
     next.groups.unshift(group);
   }
   if (group.links.some((item) => item.url === link.url)) return { board: next, added: false };
@@ -144,6 +151,7 @@ export function mergeBoards(current, incoming) {
       added += source.links.length;
       continue;
     }
+    if (source.private === true && source.links.length) existing.private = true;
     const known = new Set(existing.links.map((link) => link.url));
     for (const link of source.links) {
       if (known.has(link.url)) continue;

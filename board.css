@@ -643,6 +643,85 @@ a.tile:active {
   color: var(--danger);
 }
 
+.tile-cell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.tile-dismiss {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.tile-dismiss .glyph {
+  width: 14px;
+  height: 14px;
+}
+
+.tile-cell:hover .tile-dismiss,
+.tile-cell:focus-within .tile-dismiss {
+  opacity: 1;
+}
+
+.tile-dismiss:hover {
+  color: var(--ink);
+}
+
+.icon-button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.group-private {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.group-private .glyph {
+  width: 16px;
+  height: 16px;
+}
+
+.privacy-note {
+  margin: 48px 0 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.range input {
+  width: 180px;
+  accent-color: var(--accent);
+}
+
+.range output {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+.top-sites-options {
+  display: grid;
+  gap: 14px;
+}
+
 .tile.dragging {
   opacity: 0.35;
 }

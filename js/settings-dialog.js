@@ -53,8 +53,20 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
       tileSize: form.elements.tileSize.value,
       openIn: form.elements.openIn.value,
       clock: form.elements.clock.checked,
-      topSites: form.elements.topSites.checked
+      topSites: form.elements.topSites.checked,
+      topSitesCount: Number(form.elements.topSitesCount.value),
+      topSitesOpenIn: form.elements.topSitesOpenIn.value,
+      topSitesPrivate: form.elements.topSitesPrivate.checked
     });
+  });
+
+  form.elements.topSitesCount.addEventListener("input", () => {
+    document.getElementById("top-sites-count-value").textContent = form.elements.topSitesCount.value;
+  });
+
+  document.getElementById("top-sites-restore").addEventListener("click", () => {
+    const { settings } = getState();
+    onSettings({ ...settings, topSitesHidden: [] });
   });
 
   exportButton.addEventListener("click", () => {
@@ -129,6 +141,15 @@ export function fillSettingsForm(settings) {
   form.elements.openIn.value = settings.openIn;
   form.elements.clock.checked = settings.clock;
   form.elements.topSites.checked = settings.topSites;
+  form.elements.topSitesCount.value = String(settings.topSitesCount);
+  form.elements.topSitesOpenIn.value = settings.topSitesOpenIn;
+  form.elements.topSitesPrivate.checked = settings.topSitesPrivate;
+  document.getElementById("top-sites-count-value").textContent = String(settings.topSitesCount);
+  document.getElementById("top-sites-options").hidden = !settings.topSites;
+  const hidden = settings.topSitesHidden.length;
+  const restore = document.getElementById("top-sites-restore").closest(".setting");
+  restore.hidden = hidden === 0;
+  document.getElementById("top-sites-hidden-label").textContent = hidden === 1 ? "1 site hidden" : `${hidden} sites hidden`;
 }
 
 export function showSettingsError(message) {

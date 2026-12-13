@@ -95,8 +95,9 @@ function stub({ board, settings, topSites, granted, answer, incognito }) {
     topSites: {
       async get(options) {
         if (!allowed.has("topSites")) throw new Error("Missing topSites permission");
-        window.__topSitesOptions = options;
-        return clone(topSites).slice(0, options.limit);
+        window.__topSitesCalls = [...(window.__topSitesCalls ?? []), options];
+        const rows = options.newtab ? Math.min(options.limit, 8) : options.limit;
+        return clone(topSites).slice(0, rows);
       }
     },
     storage: {

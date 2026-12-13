@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { demoTopSites, launch, openBoard, serve } from "./harness.mjs";
+import { demo, demoTopSites, launch, openBoard, serve } from "./harness.mjs";
 
 const outDir = resolve(process.argv[2] || join(import.meta.dirname, "..", "shots"));
 
@@ -39,7 +39,33 @@ const scenarios = [
     name: "privacy-light",
     settings: { theme: "light", topSites: true, privacy: true },
     topSites: demoTopSites,
-    granted: ["topSites"]
+    granted: ["topSites"],
+    board: { groups: demo.groups.map((group) => ({ ...group, private: group.id === "ops" })) }
+  },
+  {
+    name: "private-groups-edit-dark",
+    settings: { theme: "dark", topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    board: { groups: demo.groups.map((group) => ({ ...group, private: group.id === "ops" })) },
+    act: (page) => page.click("#edit-toggle")
+  },
+  {
+    name: "settings-top-sites-dark",
+    settings: { theme: "dark", topSites: true, topSitesHidden: ["https://www.youtube.com/"] },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    act: async (page) => {
+      await page.click("#open-settings");
+      await page.locator("#settings-dialog .sheet-body").evaluate((node) => node.scrollTo(0, 420));
+    }
+  },
+  {
+    name: "top-sites-hover-light",
+    settings: { theme: "light", topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    act: (page) => page.hover(".top-sites .tile-cell >> nth=1")
   },
   {
     name: "top-sites-empty-dark",

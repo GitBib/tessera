@@ -9,7 +9,8 @@ export default {
     "test",
     "scripts",
     "docs",
-    "shots"
+    "shots",
+    "dist"
   ],
   build: {
     overwriteDest: true

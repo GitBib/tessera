@@ -39,10 +39,19 @@ function groupTools(group, index, total, actions) {
     { class: "group-tools" },
     iconButton("plus", "Add a tile to this group", () => actions.onAddLink(group.id)),
     iconButton("rename", "Rename group", () => actions.onRenameGroup(group.id)),
+    privateButton(group, actions),
     index > 0 ? iconButton("up", "Move group up", () => actions.onMoveGroup(group.id, -1)) : null,
     index < total - 1 ? iconButton("down", "Move group down", () => actions.onMoveGroup(group.id, 1)) : null,
     iconButton("trash", "Delete group", () => actions.onRemoveGroup(group.id), "icon-button danger")
   );
+}
+
+function privateButton(group, actions) {
+  const label = group.private ? "Show this group in privacy mode" : "Hide this group in privacy mode";
+  const button = iconButton(group.private ? "eyeOff" : "eye", label, () => actions.onTogglePrivate(group.id));
+  button.setAttribute("aria-pressed", String(group.private));
+  button.classList.toggle("active", group.private);
+  return button;
 }
 
 function groupSection(group, index, total, { settings, editing, actions }) {
@@ -72,7 +81,8 @@ function groupSection(group, index, total, { settings, editing, actions }) {
         },
         glyph("chevron", "glyph chevron"),
         h("h2", {}, group.name),
-        h("span", { class: "group-count", title: countLinks(group.links.length) }, String(group.links.length))
+        h("span", { class: "group-count", title: countLinks(group.links.length) }, String(group.links.length)),
+        group.private ? h("span", { class: "group-private", title: "Hidden in privacy mode" }, glyph("eyeOff")) : null
       ),
       h("span", { class: "group-rule", "aria-hidden": "true" }),
       editing ? groupTools(group, index, total, actions) : null
@@ -81,11 +91,16 @@ function groupSection(group, index, total, { settings, editing, actions }) {
   );
 }
 
-function topSitesSection(links, settings) {
+function topSitesSection(links, settings, actions) {
   const tiles = links.map((link) => {
-    const tile = viewTile(link, settings.openIn);
+    const tile = viewTile(link, settings.topSitesOpenIn);
     tile.dataset.search = searchText(link);
-    return tile;
+    return h(
+      "div",
+      { class: "tile-cell" },
+      tile,
+      iconButton("close", `Hide ${link.name} from frequently visited`, () => actions.onHideTopSite(link), "icon-button tile-dismiss")
+    );
   });
   return h(
     "section",
@@ -100,16 +115,22 @@ function topSitesSection(links, settings) {
   );
 }
 
+export function visibleGroups(board, settings) {
+  return settings.privacy ? board.groups.filter((group) => !group.private) : board.groups;
+}
+
 export function renderBoard(root, { board, settings, editing, actions, topSites = [] }) {
   root.removeAttribute("aria-busy");
-  const top = !editing && topSites.length ? topSitesSection(topSites, settings) : null;
+  const top = !editing && topSites.length ? topSitesSection(topSites, settings, actions) : null;
   if (!board.groups.length) {
     root.replaceChildren(...(top ? [top, emptyState(actions), h("p", { class: "no-results", hidden: true })] : [emptyState(actions)]));
     return;
   }
-  const total = board.groups.length;
-  const sections = board.groups.map((group, index) => groupSection(group, index, total, { settings, editing, actions }));
+  const groups = visibleGroups(board, settings);
+  const total = groups.length;
+  const sections = groups.map((group, index) => groupSection(group, index, total, { settings, editing, actions }));
   if (top) sections.unshift(top);
+  if (!groups.length && !editing) sections.push(h("p", { class: "privacy-note" }, "Privacy mode hides everything on this board."));
   if (editing) {
     sections.push(h("button", { type: "button", class: "button add-group", onclick: actions.onAddGroup }, glyph("plus"), "New group"));
   }
@@ -128,7 +149,7 @@ export function applyFilter(root, query) {
     let visible = 0;
     for (const tile of group.querySelectorAll(".tile[data-search]")) {
       const match = !needle || tile.dataset.search.includes(needle);
-      tile.hidden = !match;
+      (tile.closest(".tile-cell") ?? tile).hidden = !match;
       if (match) {
         visible += 1;
         if (suggested) fallback ??= tile;

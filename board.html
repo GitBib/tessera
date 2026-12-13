@@ -26,7 +26,7 @@
         <kbd class="search-key" aria-hidden="true">/</kbd>
       </label>
       <button type="button" class="button" id="edit-toggle" aria-pressed="false"></button>
-      <button type="button" class="icon-button" id="privacy-toggle" aria-pressed="false" hidden></button>
+      <button type="button" class="icon-button" id="privacy-toggle" aria-pressed="false"></button>
       <button type="button" class="icon-button" id="open-settings" title="Settings" aria-label="Settings"></button>
     </div>
   </header>
@@ -172,13 +172,6 @@
             <input type="checkbox" name="clock" role="switch">
             <span class="switch-track" aria-hidden="true"></span>
           </label>
-          <label class="setting switch">
-            <span class="setting-label">Frequently visited sites</span>
-            <input type="checkbox" name="topSites" role="switch" aria-describedby="top-sites-hint">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-          <p class="hint" id="top-sites-hint">Shows the sites you visit most, as on Firefox Home. Firefox asks once for access to your browsing history; the list never leaves this computer.</p>
-          <p class="field-error" id="top-sites-error" role="alert"></p>
         </section>
         <section class="settings-section">
           <h3>Links</h3>
@@ -189,6 +182,45 @@
               <label><input type="radio" name="openIn" value="new"><span>In a new tab</span></label>
             </div>
           </div>
+        </section>
+        <section class="settings-section">
+          <h3>Frequently visited</h3>
+          <label class="setting switch">
+            <span class="setting-label">Show frequently visited sites</span>
+            <input type="checkbox" name="topSites" role="switch" aria-describedby="top-sites-hint">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <p class="hint" id="top-sites-hint">The sites you visit most, as on Firefox Home. Firefox asks once for access to your browsing history; the list never leaves this computer.</p>
+          <p class="field-error" id="top-sites-error" role="alert"></p>
+          <div class="top-sites-options" id="top-sites-options">
+            <div class="setting">
+              <label class="setting-label" for="top-sites-count">Number of sites</label>
+              <div class="range">
+                <input type="range" id="top-sites-count" name="topSitesCount" min="2" max="16" step="1">
+                <output id="top-sites-count-value" for="top-sites-count"></output>
+              </div>
+            </div>
+            <div class="setting">
+              <span class="setting-label" id="top-open-label">Open sites</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="top-open-label">
+                <label><input type="radio" name="topSitesOpenIn" value="same"><span>In this tab</span></label>
+                <label><input type="radio" name="topSitesOpenIn" value="new"><span>In a new tab</span></label>
+              </div>
+            </div>
+            <label class="setting switch">
+              <span class="setting-label">Hide in privacy mode</span>
+              <input type="checkbox" name="topSitesPrivate" role="switch">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+            <div class="setting">
+              <span class="setting-label" id="top-sites-hidden-label"></span>
+              <button type="button" class="button quiet" id="top-sites-restore">Show them again</button>
+            </div>
+          </div>
+        </section>
+        <section class="settings-section">
+          <h3>Privacy mode</h3>
+          <p class="hint">The eye button in the header hides every group marked “Hide in privacy mode”, names included, for example while you share your screen. Mark groups with the eye button in edit mode.</p>
         </section>
         <section class="settings-section">
           <h3>Backup</h3>

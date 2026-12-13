@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addGroup, addToInbox, mergeBoards, moveGroup, moveLink, removeGroup, removeLink, restoreBoard, restoreGroup, restoreLink, saveLink } from "../js/ops.js";
+import {
+  addGroup,
+  addToInbox,
+  mergeBoards,
+  moveGroup,
+  moveLink,
+  removeGroup,
+  removeLink,
+  restoreBoard,
+  restoreGroup,
+  restoreLink,
+  saveLink,
+  setPrivate
+} from "../js/ops.js";
 import { NEW_GROUP_NAME } from "../js/schema.js";
 
 function link(id, url = `https://${id}.example.org/`) {
@@ -105,4 +118,14 @@ test("restoreGroup and restoreBoard keep groups added after the deletion", () =>
   assert.deepEqual(restoreGroup(withNew, removed, 0).groups.map((group) => group.name), ["A", "B", "C"]);
   const cleared = addGroup({ groups: [] }, "D").board;
   assert.deepEqual(restoreBoard(cleared, start).groups.map((group) => group.name), ["A", "B", "D"]);
+});
+
+test("setPrivate marks a group for privacy mode without touching others", () => {
+  const start = board();
+  const marked = setPrivate(start, "b", true);
+  assert.equal(marked.groups[1].private, true);
+  assert.equal(marked.groups[0].private, undefined);
+  assert.equal(start.groups[1].private, undefined);
+  assert.equal(setPrivate(marked, "b", false).groups[1].private, false);
+  assert.equal(addGroup(start, "C").group.private, false);
 });

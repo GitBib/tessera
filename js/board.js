@@ -3,7 +3,7 @@ import { askGroupName, confirmAction, toast, wireGroupForm } from "./dialogs.js"
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
 import * as ops from "./ops.js";
-import { applyFilter, renderBoard } from "./render.js";
+import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
 import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
@@ -11,7 +11,6 @@ import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
 import {
   canReadTopSites,
-  isPrivateWindow,
   loadTopSites,
   releaseTopSites,
   requestTopSites,
@@ -47,18 +46,21 @@ function applySettings(settings) {
 }
 
 function updatePrivacyToggle() {
-  const hidden = !app.settings.topSites || app.settings.privacy;
-  const label = hidden ? "Show frequently visited sites" : "Hide frequently visited sites";
-  privacyToggle.replaceChildren(glyph(hidden ? "eyeOff" : "eye"));
-  privacyToggle.title = label;
+  const on = app.settings.privacy;
+  const label = on ? "Turn off privacy mode" : "Turn on privacy mode";
+  privacyToggle.replaceChildren(glyph(on ? "eyeOff" : "eye"));
+  privacyToggle.title = on ? `${label}: hidden groups are back` : `${label}: hide private groups`;
   privacyToggle.setAttribute("aria-label", label);
-  privacyToggle.setAttribute("aria-pressed", String(hidden));
-  privacyToggle.hidden = isPrivateWindow();
+  privacyToggle.setAttribute("aria-pressed", String(on));
+  privacyToggle.classList.toggle("active", on);
 }
 
 function togglePrivacy() {
-  if (!app.settings.topSites) changeSettings({ ...app.settings, topSites: true, privacy: false });
-  else changeSettings({ ...app.settings, privacy: !app.settings.privacy });
+  changeSettings({ ...app.settings, privacy: !app.settings.privacy });
+}
+
+function shownGroups() {
+  return visibleGroups(app.board, app.settings);
 }
 
 function updateEditToggle() {
@@ -94,7 +96,7 @@ function deleteLink(linkId) {
 }
 
 async function editLink(link, groupId) {
-  const result = await openTileDialog({ groups: app.board.groups, groupId, link });
+  const result = await openTileDialog({ groups: shownGroups(), groupId, link });
   if (!result) return;
   if (result.deleted) {
     await deleteLink(link.id);
@@ -113,7 +115,7 @@ async function editLink(link, groupId) {
 }
 
 const actions = {
-  onAddLink: (groupId) => editLink(null, typeof groupId === "string" ? groupId : app.board.groups[0]?.id),
+  onAddLink: (groupId) => editLink(null, typeof groupId === "string" ? groupId : shownGroups()[0]?.id),
   onEditLink: (linkId) => {
     const found = ops.findLink(app.board, linkId);
     if (found) editLink(found.link, found.group.id);
@@ -128,7 +130,27 @@ const actions = {
     const name = group && (await askGroupName({ title: "Rename group", value: group.name }));
     if (name) await commit(ops.renameGroup(app.board, groupId, name));
   },
-  onMoveGroup: (groupId, delta) => commit(ops.moveGroup(app.board, groupId, delta)),
+  onMoveGroup: (groupId, delta) => {
+    const shown = shownGroups();
+    const neighbor = shown[shown.findIndex((group) => group.id === groupId) + delta];
+    if (!neighbor) return;
+    const indexOf = (id) => app.board.groups.findIndex((group) => group.id === id);
+    commit(ops.moveGroup(app.board, groupId, indexOf(neighbor.id) - indexOf(groupId)));
+  },
+  onTogglePrivate: (groupId) => {
+    const group = app.board.groups.find((item) => item.id === groupId);
+    if (!group) return;
+    const hidden = !group.private;
+    commit(ops.setPrivate(app.board, groupId, hidden), hidden ? `“${group.name}” will hide in privacy mode` : `“${group.name}” stays visible in privacy mode`);
+  },
+  onHideTopSite: (link) => {
+    const hidden = [...app.settings.topSitesHidden.filter((url) => url !== link.url), link.url];
+    storeSettings({ ...app.settings, topSitesHidden: hidden });
+    toast(`${link.name} hidden from frequently visited`, {
+      label: "Undo",
+      run: () => storeSettings({ ...app.settings, topSitesHidden: app.settings.topSitesHidden.filter((url) => url !== link.url) })
+    });
+  },
   onRemoveGroup: async (groupId) => {
     const group = app.board.groups.find((item) => item.id === groupId);
     if (!group) return;
@@ -155,7 +177,8 @@ const actions = {
 };
 
 function readTopSites(settings) {
-  return showsTopSites(settings) ? loadTopSites().catch(() => []) : Promise.resolve([]);
+  if (!showsTopSites(settings)) return Promise.resolve([]);
+  return loadTopSites({ count: settings.topSitesCount, hidden: settings.topSitesHidden }).catch(() => []);
 }
 
 async function refreshTopSites() {
@@ -186,7 +209,7 @@ function changeSettings(next) {
       .catch(() => false)
       .then((granted) => {
         app.topSitesPending = false;
-        storeSettings({ ...app.settings, privacy: granted ? settings.privacy : app.settings.privacy, topSites: granted });
+        storeSettings({ ...app.settings, topSites: granted });
         if (!granted) reportSettingsProblem("Firefox did not allow access to frequently visited sites");
       });
     return;
@@ -197,7 +220,10 @@ function changeSettings(next) {
 
 function importBoard(mode, data) {
   if (mode === "replace") {
-    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites, privacy: app.settings.privacy });
+    if (data.settings) {
+      const { topSites, privacy, topSitesHidden } = app.settings;
+      changeSettings({ ...data.settings, topSites, privacy, topSitesHidden });
+    }
     commit(data.board, `Imported ${countLinks(data.stats.links)}`);
     return;
   }
@@ -262,7 +288,7 @@ async function init() {
         toast("Only http and https links can be added");
         return;
       }
-      editLink({ ...link, id: undefined }, groupId || app.board.groups[0]?.id);
+      editLink({ ...link, id: undefined }, groupId || shownGroups()[0]?.id);
     }
   });
   wireKeyboard();

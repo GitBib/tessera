@@ -84,13 +84,29 @@ test("parseImport accepts the legacy groups/links format and drops unsafe links"
 
 test("parseImport round-trips an export with settings", () => {
   const { board } = parseImport(JSON.stringify(legacy));
-  const settings = { theme: "dark", tileSize: "l", openIn: "new", clock: false, topSites: true, privacy: true };
-  const exported = exportData(board, settings);
+  const settings = {
+    theme: "dark",
+    tileSize: "l",
+    openIn: "new",
+    clock: false,
+    topSites: true,
+    topSitesCount: 5,
+    topSitesOpenIn: "new",
+    topSitesPrivate: false,
+    topSitesHidden: [],
+    privacy: true
+  };
+  board.groups[0].private = true;
+  const exported = exportData(board, { ...settings, topSitesHidden: ["https://secret.example.net/"] });
   assert.equal(exported.app, "tessera");
   assert.equal(exported.version, 1);
   assert.ok(!("id" in exported.groups[0]));
+  assert.ok(!("topSitesHidden" in exported.settings));
+  assert.equal(exported.groups[0].private, true);
   const again = parseImport(JSON.stringify(exported));
   assert.deepEqual(again.settings, settings);
+  assert.equal(again.board.groups[0].private, true);
+  assert.equal(again.board.groups[1].private, false);
   assert.deepEqual(
     again.board.groups.map((group) => group.links.map((link) => link.url)),
     board.groups.map((group) => group.links.map((link) => link.url))
@@ -104,14 +120,37 @@ test("parseImport rejects malformed files with a readable error", () => {
 });
 
 test("normalizeSettings ignores unknown values", () => {
-  assert.deepEqual(normalizeSettings({ theme: "neon", tileSize: "xl", openIn: "popup", clock: "yes", topSites: 1, privacy: "on" }), {
+  const garbage = {
+    theme: "neon",
+    tileSize: "xl",
+    openIn: "popup",
+    clock: "yes",
+    topSites: 1,
+    topSitesCount: 99,
+    topSitesOpenIn: "window",
+    topSitesPrivate: "no",
+    topSitesHidden: "all",
+    privacy: "on"
+  };
+  assert.deepEqual(normalizeSettings(garbage), {
     theme: "auto",
     tileSize: "m",
     openIn: "same",
     clock: true,
     topSites: false,
+    topSitesCount: 8,
+    topSitesOpenIn: "same",
+    topSitesPrivate: true,
+    topSitesHidden: [],
     privacy: false
   });
+  assert.equal(normalizeSettings({ topSitesCount: 1.5 }).topSitesCount, 8);
+  assert.equal(normalizeSettings({ topSitesCount: 16 }).topSitesCount, 16);
+});
+
+test("normalizeSettings keeps only safe, unique hidden site addresses", () => {
+  const hidden = ["https://a.example.net/", "javascript:alert(1)", "https://a.example.net/", 42, "http://b.example.net/"];
+  assert.deepEqual(normalizeSettings({ topSitesHidden: hidden }).topSitesHidden, ["https://a.example.net/", "http://b.example.net/"]);
 });
 
 test("loadStoredBoard keeps ids and survives garbage", () => {

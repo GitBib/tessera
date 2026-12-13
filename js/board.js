@@ -120,7 +120,12 @@ async function commit(board, message, restore = null) {
   if (app.settings.privacy) refreshTopSites();
   const rev = crypto.randomUUID();
   app.revs.set(rev, board);
-  await saveBoard(board, rev);
+  try {
+    await saveBoard(board, rev);
+  } catch (error) {
+    app.revs.delete(rev);
+    throw error;
+  }
   if (!message) return;
   toast(message, restore ? { label: "Undo", run: () => commit(restore(app.board), "Restored") } : null);
 }

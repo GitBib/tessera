@@ -338,8 +338,11 @@ function wireKeyboard() {
   });
 }
 
-async function showBoard(board, stored, topCache) {
-  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
+function allowedSettings(stored, permitted) {
+  return stored.topSites && !permitted ? { ...stored, topSites: false } : stored;
+}
+
+function showBoard(board, settings, topCache) {
   if (hidesShownGroup(board)) concealPrivate();
   app.board = board;
   applySettings(settings);
@@ -348,7 +351,7 @@ async function showBoard(board, stored, topCache) {
   app.topSitesPlaceholder =
     !cached && showsTopSites(settings) ? Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount) : 0;
   render();
-  return { board, stored, settings, cached };
+  return cached;
 }
 
 async function init() {
@@ -388,6 +391,7 @@ async function init() {
   });
 
   const pending = {};
+  let drawn = false;
   const onBoard = (next, rev) => {
     if (rev && app.revs.delete(rev)) return;
     if (hidesShownGroup(next)) concealPrivate();
@@ -401,34 +405,41 @@ async function init() {
     refreshTopSites();
   };
   watchStorage({
-    onBoard: (next, rev) => (app.confirmed ? onBoard(next, rev) : (pending.board = next)),
+    onBoard: (next, rev) => {
+      if (app.confirmed) return onBoard(next, rev);
+      pending.board = next;
+      if (drawn) onBoard(next);
+    },
     onSettings: (next) => {
       if (app.confirmed) return onSettings(next);
       pending.settings = next;
-      if (next.privacy && !app.settings.privacy) {
-        applySettings({ ...app.settings, privacy: true });
-        render();
-      }
+      if (drawn) onSettings(next);
     }
   });
 
   const reading = Promise.all([loadBoard(), loadSettings()]);
   const topCache = await readTopSitesCache();
+  const permittedEarly = await canReadTopSites();
   const copy = isPrivateWindow() ? null : cachedBoardAndSettings();
-  const early = copy && (await showBoard(loadStoredBoard(copy.board), normalizeSettings(copy.settings), topCache));
+  let cached = null;
+  if (copy) {
+    const earlyStored = pending.settings ?? normalizeSettings(copy.settings);
+    cached = showBoard(pending.board ?? loadStoredBoard(copy.board), allowedSettings(earlyStored, permittedEarly), topCache);
+    drawn = true;
+  }
   const [readBoard, readSettings] = await reading;
-  const taken = { ...pending };
-  const board = taken.board ?? readBoard;
-  const stored = taken.settings ?? readSettings;
-  const same = early && JSON.stringify([early.board, early.stored]) === JSON.stringify([board, stored]);
-  const { settings, cached } = same ? early : await showBoard(board, stored, topCache);
+  const permitted = await canReadTopSites();
+  const board = pending.board ?? readBoard;
+  const stored = pending.settings ?? readSettings;
+  const settings = allowedSettings(stored, permitted);
+  if (!drawn || JSON.stringify([app.board, app.settings]) !== JSON.stringify([board, settings])) {
+    cached = showBoard(board, settings, topCache);
+  }
   app.confirmed = true;
   if (stored.topSites && !settings.topSites) {
     saveSettings(settings);
     clearTopSitesCache();
   }
-  if (pending.board && pending.board !== taken.board) onBoard(pending.board);
-  if (pending.settings && pending.settings !== taken.settings) onSettings(pending.settings);
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {

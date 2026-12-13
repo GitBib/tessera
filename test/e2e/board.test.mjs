@@ -906,3 +906,39 @@ test("privacy mode turned on while the board is still being read hides private g
   assert.equal(await page.locator("#privacy-toggle").getAttribute("aria-pressed"), "true");
   await context.close();
 });
+
+test("privacy mode switched on and off again while the board is read ends up off", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, errors, label: "privacy-flip-during-read" });
+  await context.addInitScript(...slowStorage(1200));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.evaluate(async () => {
+    await browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: false } });
+  });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  assert.equal(await page.locator("#privacy-toggle").getAttribute("aria-pressed"), "false");
+  await context.close();
+});
+
+test("a group marked private while the board is read disappears at once in privacy mode", async () => {
+  const { context, page } = await openBoard(browser, server, { settings: { privacy: true }, errors, label: "private-during-read" });
+  await context.addInitScript(...slowStorage(1500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 1);
+  await page.evaluate(() => {
+    const board = structuredClone(window.__storage.board);
+    board.groups[1].private = true;
+    return browser.storage.local.set({ board });
+  });
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await context.close();
+});

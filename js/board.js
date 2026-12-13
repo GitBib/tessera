@@ -12,6 +12,7 @@ import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
 import {
   canReadTopSites,
   loadTopSites,
+  privateHosts,
   releaseTopSites,
   requestTopSites,
   showsTopSites,
@@ -35,9 +36,16 @@ const privacyToggle = document.getElementById("privacy-toggle");
 
 function concealPrivate() {
   hideToast();
+  search.value = "";
   for (const dialog of document.querySelectorAll("dialog[open]")) {
     if (dialog.id !== "settings-dialog") dialog.close();
   }
+}
+
+function hidesShownGroup(next) {
+  if (!app.settings.privacy) return false;
+  const shown = new Set(shownGroups().map((group) => group.id));
+  return next.groups.some((group) => group.private && shown.has(group.id));
 }
 
 function applySettings(settings) {
@@ -90,6 +98,7 @@ function render() {
 async function commit(board, message, restore = null) {
   app.board = board;
   render();
+  if (app.settings.privacy) refreshTopSites();
   const rev = crypto.randomUUID();
   app.revs.add(rev);
   await saveBoard(board, rev);
@@ -187,7 +196,8 @@ const actions = {
 
 function readTopSites(settings) {
   if (!showsTopSites(settings)) return Promise.resolve([]);
-  return loadTopSites({ count: settings.topSitesCount, hidden: settings.topSitesHidden }).catch(() => []);
+  const exclude = settings.privacy ? privateHosts(app.board) : [];
+  return loadTopSites({ count: settings.topSitesCount, hidden: settings.topSitesHidden, exclude }).catch(() => []);
 }
 
 async function refreshTopSites() {
@@ -326,8 +336,10 @@ async function init() {
   watchStorage({
     onBoard: (next, rev) => {
       if (rev && app.revs.delete(rev)) return;
+      if (hidesShownGroup(next)) concealPrivate();
       app.board = next;
       render();
+      if (app.settings.privacy) refreshTopSites();
     },
     onSettings: (next) => {
       applySettings(next);

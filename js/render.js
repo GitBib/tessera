@@ -1,7 +1,7 @@
 import { glyph, h, iconButton } from "./dom.js";
 import { countLinks } from "./text.js";
 import { addTile, editTile, viewTile } from "./tiles.js";
-import { siteHost } from "./top-sites.js";
+import { privateHosts, siteHost } from "./top-sites.js";
 
 const MOSAIC = Object.freeze([1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1]);
 
@@ -122,7 +122,7 @@ export function visibleGroups(board, settings) {
 
 function visibleTopSites(topSites, board, settings) {
   if (!settings.privacy) return topSites;
-  const hosts = new Set(board.groups.filter((group) => group.private).flatMap((group) => group.links.map((link) => siteHost(link.url))));
+  const hosts = new Set(privateHosts(board));
   return topSites.filter((link) => !hosts.has(siteHost(link.url)));
 }
 

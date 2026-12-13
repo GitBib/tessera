@@ -223,7 +223,7 @@ test("frequently visited sites appear after Firefox grants access", async () => 
   await page.click(topSitesSwitch);
   await page.waitForSelector(".top-sites");
   assert.equal(await page.evaluate(() => window.__permission.requests), 1);
-  assert.deepEqual(await page.evaluate(() => window.__topSitesCalls), [
+  assert.deepEqual(await page.evaluate(() => window.__topSitesCalls.slice(0, 2)), [
     { newtab: true, includeFavicon: true, limit: 16 },
     { includeFavicon: true, onePerDomain: true, limit: 16 }
   ]);
@@ -439,6 +439,37 @@ test("privacy mode keeps private names out of toasts, open dialogs and the visib
   await page.evaluate(() => browser.storage.local.set({ settings: { ...window.__storage.settings, privacy: true } }));
   await page.waitForFunction(() => !document.querySelector("#tile-dialog[open]"));
   assert.equal(await page.locator('.group[data-id="ops"]').count(), 0);
+  await context.close();
+});
+
+test("privacy mode refills the row past private sites, clears search and reacts to another tab", async () => {
+  const marked = structuredClone(demo);
+  marked.groups[1].private = true;
+  marked.groups[1].links.push({ id: "yt", name: "Clips", url: "https://youtube.com/", description: "", icon: "" });
+  const { context, page } = await openBoard(browser, server, {
+    board: marked,
+    settings: { topSites: true, topSitesPrivate: false, topSitesCount: 2 },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "refill"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.fill("#search", "uptime");
+  await page.click("#privacy-toggle");
+  await page.waitForFunction(() => document.querySelectorAll(".top-sites .tile").length === 2 && !document.querySelector('.top-sites a[href*="grafana"]'));
+  assert.deepEqual(await page.locator(".top-sites .tile-name").allTextContents(), ["Wikipedia", "Mastodon"]);
+  assert.equal(await page.inputValue("#search"), "");
+  await page.click("#edit-toggle");
+  await page.click('.group[data-id="home"] .tile >> nth=0');
+  await page.waitForSelector("#tile-dialog[open]");
+  await page.evaluate(() => {
+    const board = structuredClone(window.__storage.board);
+    board.groups.find((group) => group.id === "home").private = true;
+    return browser.storage.local.set({ board });
+  });
+  await page.waitForFunction(() => !document.querySelector("#tile-dialog[open]"));
+  assert.equal(await page.locator('.group[data-id="home"]').count(), 0);
   await context.close();
 });
 

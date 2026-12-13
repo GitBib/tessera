@@ -31,10 +31,14 @@ export function watchTopSitesPermission(onChange) {
 
 export function siteHost(url) {
   try {
-    return new URL(url).hostname;
+    return new URL(url).hostname.replace(/^www\./, "");
   } catch {
     return "";
   }
+}
+
+export function privateHosts(board) {
+  return board.groups.filter((group) => group.private).flatMap((group) => group.links.map((link) => siteHost(link.url)));
 }
 
 function collect(sites, links, seen, count) {
@@ -49,10 +53,10 @@ function collect(sites, links, seen, count) {
   }
 }
 
-export async function loadTopSites({ count, hidden }) {
+export async function loadTopSites({ count, hidden, exclude = [] }) {
   if (!(await canReadTopSites())) return [];
-  const limit = Math.min(count + hidden.length + SPARE, MAX_REQUEST);
-  const seen = new Set(hidden.map(siteHost));
+  const seen = new Set([...hidden.map(siteHost), ...exclude]);
+  const limit = Math.min(count + seen.size + SPARE, MAX_REQUEST);
   const links = [];
   collect(await browser.topSites.get({ newtab: true, includeFavicon: true, limit }), links, seen, count);
   if (links.length < count) {

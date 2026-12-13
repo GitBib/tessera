@@ -589,3 +589,55 @@ test("replacing the board from a backup keeps privacy mode", async () => {
   assert.equal(await page.locator(".top-sites").count(), 0);
   await context.close();
 });
+
+for (const [name, settings, viewport] of [
+  ["with the clock and frequently visited sites", { topSites: true }],
+  ["without the clock", { clock: false, topSites: true }],
+  ["on an empty board", {}],
+  ["in a window where the date wraps", { topSites: true }, { width: 760, height: 900 }]
+]) {
+  test(`reloading the board moves nothing on screen ${name}`, async () => {
+    const { context, page } = await openBoard(browser, server, {
+      board: name === "on an empty board" ? { groups: [] } : demo,
+      settings,
+      viewport,
+      topSites: demoTopSites,
+      granted: ["topSites"],
+      errors,
+      label: "stable"
+    });
+    await context.addInitScript(() => {
+      window.__shifts = [];
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          window.__shifts.push(entry.sources.map((source) => source.node?.id || source.node?.className || "?").join(","));
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+      const slow = (fn) => async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return fn(...args);
+      };
+      browser.storage.local.get = slow(browser.storage.local.get);
+      browser.topSites.get = slow(browser.topSites.get);
+      browser.permissions.contains = slow(browser.permissions.contains);
+    });
+    await page.reload();
+    await page.waitForSelector("#board:not([aria-busy])");
+    await page.waitForTimeout(400);
+    assert.deepEqual(await page.evaluate(() => window.__shifts), []);
+    await context.close();
+  });
+}
+
+test("the clock never runs into the toolbar just above the narrow layout", async () => {
+  const { context, page } = await openBoard(browser, server, { viewport: { width: 724, height: 900 }, errors, label: "header-fit" });
+  await page.click("#edit-toggle");
+  const [clockRight, toolbarLeft, scrollWidth] = await page.evaluate(() => [
+    document.getElementById("clock-time").getBoundingClientRect().right,
+    document.querySelector(".toolbar").getBoundingClientRect().left,
+    document.documentElement.scrollWidth
+  ]);
+  assert.ok(clockRight <= toolbarLeft, `${clockRight} > ${toolbarLeft}`);
+  assert.equal(scrollWidth, 724);
+  await context.close();
+});

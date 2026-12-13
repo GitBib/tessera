@@ -1,7 +1,7 @@
-import { startClock } from "./clock.js";
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
+import { cacheLayout } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
@@ -55,10 +55,10 @@ function applySettings(settings) {
   const html = document.documentElement;
   html.dataset.theme = settings.theme;
   html.dataset.size = settings.tileSize;
-  localStorage.setItem("tessera-theme", settings.theme);
-  localStorage.setItem("tessera-size", settings.tileSize);
-  document.body.classList.toggle("no-clock", !settings.clock);
+  html.dataset.clock = settings.clock ? "on" : "off";
+  cacheLayout({ settings });
   fillSettingsForm(settings);
+  updatePrivacyToggle();
   if (!showsTopSites(settings)) app.topSites = [];
 }
 
@@ -84,7 +84,10 @@ function updateEditToggle() {
   editToggle.replaceChildren(glyph(app.editing ? "check" : "edit"), app.editing ? "Done" : "Edit");
   editToggle.setAttribute("aria-pressed", String(app.editing));
   editToggle.classList.toggle("primary", app.editing);
-  editToggle.hidden = !app.board.groups.length && !app.editing;
+  const empty = app.board.groups.length ? "no" : "yes";
+  editToggle.hidden = empty === "yes" && !app.editing;
+  document.documentElement.dataset.empty = empty;
+  cacheLayout({ board: app.board });
   document.body.classList.toggle("editing", app.editing);
 }
 
@@ -349,7 +352,6 @@ async function init() {
   });
 
   await refreshTopSites();
-  startClock();
   if (location.hash === "#settings") openSettings(app.settings);
 }
 

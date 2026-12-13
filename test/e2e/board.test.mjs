@@ -765,3 +765,71 @@ test("a row built while one Firefox query failed is shown but not cached", async
   assert.ok(!(await page.evaluate(() => sessionStorage.getItem("__session") || "")).includes("topSitesCache"));
   await context.close();
 });
+
+function slowStorage(ms) {
+  return [
+    (delay) => {
+      const get = browser.storage.local.get;
+      browser.storage.local.get = async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return get(...args);
+      };
+    },
+    ms
+  ];
+}
+
+test("the board draws from its local copy while Firefox storage is slow, without moving", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "slow-storage" });
+  await context.addInitScript(() => {
+    window.__shifts = [];
+    new PerformanceObserver((list) => window.__shifts.push(...list.getEntries().map((entry) => entry.value))).observe({
+      type: "layout-shift",
+      buffered: true
+    });
+  });
+  await context.addInitScript(...slowStorage(1500));
+  const started = Date.now();
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.ok(Date.now() - started < 1000, "the board waited for Firefox storage");
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await page.waitForTimeout(1800);
+  assert.deepEqual(await page.evaluate(() => window.__shifts), []);
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await context.close();
+});
+
+test("an outdated local copy is replaced by what Firefox has stored", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "stale-copy" });
+  await page.evaluate(() => {
+    const board = JSON.parse(localStorage.getItem("tessera-board"));
+    board.groups[0].name = "Old name";
+    localStorage.setItem("tessera-board", JSON.stringify(board));
+    const settings = JSON.parse(localStorage.getItem("tessera-settings"));
+    localStorage.setItem("tessera-settings", JSON.stringify({ ...settings, privacy: false }));
+  });
+  await context.addInitScript(...slowStorage(500));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".group h2", { hasText: "Old name" }).count(), 1);
+  await page.waitForFunction(() => [...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Home"));
+  assert.equal(await page.locator(".group h2", { hasText: "Old name" }).count(), 0);
+  await context.close();
+});
+
+test("privacy mode turned on elsewhere hides private groups once Firefox storage answers", async () => {
+  const board = structuredClone(demo);
+  board.groups[1].private = true;
+  const { context, page } = await openBoard(browser, server, { board, settings: { privacy: true }, errors, label: "stale-privacy" });
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.evaluate(() => {
+    const settings = JSON.parse(localStorage.getItem("tessera-settings"));
+    localStorage.setItem("tessera-settings", JSON.stringify({ ...settings, privacy: false }));
+  });
+  await context.addInitScript(...slowStorage(300));
+  await page.reload();
+  await page.waitForFunction(() => window.__storage && document.querySelector("#privacy-toggle")?.getAttribute("aria-pressed") === "true");
+  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await context.close();
+});

@@ -1,10 +1,10 @@
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
-import { cacheLayout, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
+import { cacheLayout, cachedBoardAndSettings, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
-import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
+import { DEFAULT_SETTINGS, emptyBoard, loadStoredBoard, normalizeLink, normalizeSettings } from "./schema.js";
 import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
@@ -319,6 +319,18 @@ function wireKeyboard() {
   });
 }
 
+async function showBoard(board, stored, topCache) {
+  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
+  app.board = board;
+  applySettings(settings);
+  const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
+  app.topSites = cached ? cached.links : [];
+  app.topSitesPlaceholder =
+    !cached && showsTopSites(settings) ? Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount) : 0;
+  render();
+  return { board, stored, settings, cached };
+}
+
 async function init() {
   wireTileDialog();
   wireGroupForm();
@@ -352,20 +364,18 @@ async function init() {
     render();
   });
 
-  const [board, stored, topCache] = await Promise.all([loadBoard(), loadSettings(), readTopSitesCache()]);
-  app.board = board;
-  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
-  applySettings(settings);
-  if (settings !== stored) {
+  const reading = Promise.all([loadBoard(), loadSettings()]);
+  const topCache = await readTopSitesCache();
+  const copy = cachedBoardAndSettings();
+  const early = copy && (await showBoard(loadStoredBoard(copy.board), normalizeSettings(copy.settings), topCache));
+  const [board, stored] = await reading;
+  const changedMeanwhile = early && (app.board !== early.board || app.settings !== early.settings);
+  const same = early && JSON.stringify([early.board, early.stored]) === JSON.stringify([board, stored]);
+  const { settings, cached } = same || changedMeanwhile ? early : await showBoard(board, stored, topCache);
+  if (!changedMeanwhile && stored.topSites && !settings.topSites) {
     saveSettings(settings);
     clearTopSitesCache();
   }
-  const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
-  if (cached) app.topSites = cached.links;
-  else if (showsTopSites(settings)) {
-    app.topSitesPlaceholder = Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount);
-  }
-  render();
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {

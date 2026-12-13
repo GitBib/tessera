@@ -47,8 +47,10 @@ Firefox Home cannot host widgets from add-ons, so Tessera takes over the new tab
 Tessera stores its data in `browser.storage.local` and sends nothing anywhere. It asks only for
 `storage`, `menus` and `activeTab`, has no host permissions and declares no data collection.
 Frequently visited sites need the optional `topSites` permission: Firefox asks for it when you turn
-the row on, and Tessera gives it back when you turn the row off. The list is read on each new tab and
-never stored or sent. Sites you hide from the row are remembered locally and left out of exports.
+the row on, and Tessera gives it back when you turn the row off. To open new tabs instantly, the last
+list is kept in Firefox's session memory (`browser.storage.session`) for 15 minutes; it is never
+written to disk or sent, it is dropped when Firefox closes, when you turn the row off or revoke the
+permission, and any change to the row's settings, hidden sites or private groups replaces it. Sites you hide from the row are remembered locally and left out of exports.
 The only
 network requests are the ones you configure: image URLs used as tile icons, and the links themselves.
 

@@ -169,7 +169,8 @@ export function applyFilter(root, query) {
   let first = null;
   let fallback = null;
   let shown = 0;
-  for (const group of root.querySelectorAll(".group")) {
+  const loading = root.querySelector(".top-sites-loading") !== null;
+  for (const group of root.querySelectorAll(".group:not(.top-sites-loading)")) {
     const suggested = group.classList.contains("top-sites");
     let visible = 0;
     for (const tile of group.querySelectorAll(".tile[data-search]")) {
@@ -188,7 +189,7 @@ export function applyFilter(root, query) {
   }
   const note = root.querySelector(".no-results");
   if (note) {
-    note.hidden = !needle || shown > 0;
+    note.hidden = !needle || shown > 0 || loading;
     note.textContent = `Nothing matches “${query.trim()}”`;
   }
   return first ?? fallback;

@@ -53,16 +53,49 @@ function collect(sites, links, seen, count) {
   }
 }
 
+const CACHE = "topSitesCache";
+const FRESH_MS = 15 * 60 * 1000;
+
+export function topSitesQuery(settings, exclude) {
+  return { count: settings.topSitesCount, hidden: settings.topSitesHidden, exclude };
+}
+
+function cacheKey({ count, hidden, exclude = [] }) {
+  return JSON.stringify([count, [...hidden].sort(), [...exclude].sort()]);
+}
+
+export async function readTopSitesCache() {
+  try {
+    const stored = await browser.storage.session.get(CACHE);
+    return stored[CACHE] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function matchTopSitesCache(cache, query, now = Date.now()) {
+  if (!cache || cache.key !== cacheKey(query) || !Array.isArray(cache.links)) return null;
+  const age = now - cache.at;
+  if (!(age >= 0)) return null;
+  return { links: cache.links, fresh: age < FRESH_MS };
+}
+
+export function writeTopSitesCache(query, links) {
+  return browser.storage.session.set({ [CACHE]: { key: cacheKey(query), at: Date.now(), links } }).catch(() => {});
+}
+
+export function clearTopSitesCache() {
+  return browser.storage.session.remove(CACHE).catch(() => {});
+}
+
 export async function loadTopSites({ count, hidden, exclude = [] }) {
   if (!(await canReadTopSites())) return [];
   const seen = new Set([...hidden.map(siteHost), ...exclude]);
   const limit = Math.min(count + seen.size + SPARE, MAX_REQUEST);
   const links = [];
-  const [home, history] = await Promise.all([
-    browser.topSites.get({ newtab: true, includeFavicon: true, limit }),
-    browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit })
-  ]);
-  collect(home, links, seen, count);
-  collect(history, links, seen, count);
+  const home = browser.topSites.get({ newtab: true, includeFavicon: true, limit }).catch(() => []);
+  const history = browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }).catch(() => []);
+  collect(await home, links, seen, count);
+  if (links.length < count) collect(await history, links, seen, count);
   return links;
 }

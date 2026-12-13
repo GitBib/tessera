@@ -102,6 +102,47 @@ try {
   await driver.wait(async () => (await driver.findElements(By.xpath("//a[contains(@class,'tile')][.//span[text()='Smoke page']]"))).length === 1, 5000);
   const inbox = await driver.findElement(By.css(".group h2")).getText();
   check(inbox === "New", `the page lands in the “New” group (${inbox})`);
+
+  const permissionBefore = await driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    browser.permissions.contains({ permissions: ["topSites"] }).then(done, (error) => done(String(error)));
+  `);
+  check(permissionBefore === false, `top sites are not readable until the user allows it (${permissionBefore})`);
+  await driver.findElement(By.id("open-settings")).click();
+  await driver.findElement(By.css('label:has(input[name="topSites"])')).click();
+  await driver.setContext(firefox.Context.CHROME);
+  const prompt = await driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    const started = Date.now();
+    const poll = () => {
+      const notification = PopupNotifications.getNotification("addon-webext-permissions");
+      if (notification) {
+        const text = PopupNotifications.panel.firstElementChild?.textContent || "";
+        PopupNotifications.panel.firstElementChild.button.click();
+        done("allowed: " + text.replace(/\\s+/g, " ").trim().slice(0, 120));
+      } else if (Date.now() - started > 8000) {
+        done("no prompt");
+      } else {
+        setTimeout(poll, 100);
+      }
+    };
+    poll();
+  `);
+  await driver.setContext(firefox.Context.CONTENT);
+  check(prompt.startsWith("allowed"), `Firefox asks for the top sites permission (${prompt})`);
+  await driver.wait(until.elementLocated(By.css(".top-sites a.tile")), 10000);
+  const topNames = await driver.executeScript(`return [...document.querySelectorAll(".top-sites .tile-name")].map((node) => node.textContent)`);
+  const enabled = await driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    browser.storage.local.get("settings").then((data) => done(data.settings.topSites));
+  `);
+  check(topNames.length > 0 && enabled === true, `frequently visited sites show Firefox's list (${topNames.join(", ")})`);
+
+  await driver.findElement(By.css("#settings-dialog [data-close]")).click();
+  await driver.findElement(By.id("privacy-toggle")).click();
+  await driver.wait(async () => (await driver.findElements(By.css(".top-sites"))).length === 0, 5000);
+  const pressed = await driver.findElement(By.id("privacy-toggle")).getAttribute("aria-pressed");
+  check(pressed === "true", "privacy mode hides frequently visited sites");
 } finally {
   await driver.quit();
   server.close();

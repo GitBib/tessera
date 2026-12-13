@@ -45,13 +45,15 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
 
   form.addEventListener("change", (event) => {
     if (event.target === fileInput) return;
+    showSettingsError("");
     const { settings } = getState();
     onSettings({
       ...settings,
       theme: form.elements.theme.value,
       tileSize: form.elements.tileSize.value,
       openIn: form.elements.openIn.value,
-      clock: form.elements.clock.checked
+      clock: form.elements.clock.checked,
+      topSites: form.elements.topSites.checked
     });
   });
 
@@ -116,6 +118,7 @@ export function wireSettings({ getState, onSettings, onImport, onClear }) {
   dialog.addEventListener("close", () => {
     resetImport();
     error.textContent = "";
+    showSettingsError("");
   });
 }
 
@@ -125,6 +128,11 @@ export function fillSettingsForm(settings) {
   form.elements.tileSize.value = settings.tileSize;
   form.elements.openIn.value = settings.openIn;
   form.elements.clock.checked = settings.clock;
+  form.elements.topSites.checked = settings.topSites;
+}
+
+export function showSettingsError(message) {
+  document.getElementById("top-sites-error").textContent = message;
 }
 
 export function openSettings(settings) {

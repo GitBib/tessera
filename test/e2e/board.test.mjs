@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { launch, openBoard, serve } from "../../scripts/harness.mjs";
+import { demoTopSites, launch, openBoard, serve } from "../../scripts/harness.mjs";
 
 let server;
 let browser;
@@ -199,6 +199,179 @@ test("settings apply at once and persist", async () => {
   assert.equal(await page.getAttribute("html", "data-size"), "l");
   assert.equal(await page.getAttribute("a.tile >> nth=0", "target"), "_blank");
   const settings = await page.evaluate(() => window.__storage.settings);
-  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true });
+  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true, topSites: false, privacy: false });
+  await context.close();
+});
+
+const topSitesSwitch = 'label:has(input[name="topSites"])';
+
+test("frequently visited sites appear after Firefox grants access", async () => {
+  const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, errors, label: "top-sites" });
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForSelector(".top-sites");
+  assert.equal(await page.evaluate(() => window.__permission.requests), 1);
+  assert.deepEqual(await page.evaluate(() => window.__topSitesOptions), { newtab: true, includeFavicon: true, limit: 8 });
+  const names = await page.locator(".top-sites .tile-name").allTextContents();
+  assert.deepEqual(names, ["Wikipedia", "YouTube", "Grafana board", "Mastodon", "news.example.org"]);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, true);
+  assert.ok(await page.isChecked('input[name="topSites"]'));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("/");
+  await page.keyboard.type("grafana");
+  assert.equal(await page.locator("a.tile:visible").count(), 2);
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement.closest(".top-sites") === null), true);
+  await page.keyboard.press("Escape");
+  await page.click("#edit-toggle");
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await context.close();
+});
+
+test("declining access keeps the switch off", async () => {
+  const { context, page } = await openBoard(browser, server, { topSites: demoTopSites, answer: false, errors, label: "top-sites-declined" });
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForFunction(() => document.getElementById("top-sites-error").textContent !== "");
+  assert.ok(await page.isVisible("#top-sites-error"));
+  assert.equal(await page.isChecked('input[name="topSites"]'), false);
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("turning frequently visited sites off gives the permission back", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "top-sites-off"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.click("#open-settings");
+  await page.click(topSitesSwitch);
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal(await page.evaluate(() => window.__permission.granted.has("topSites")), false);
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("a revoked permission switches the section off", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "top-sites-revoked"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.evaluate(() => browser.permissions.remove({ permissions: ["topSites"] }));
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal((await page.evaluate(() => window.__storage.settings)).topSites, false);
+  await context.close();
+});
+
+test("privacy mode hides frequently visited sites and brings them back", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "privacy"
+  });
+  await page.waitForSelector(".top-sites");
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-pressed"), "false");
+  await page.click("#privacy-toggle");
+  await page.waitForFunction(() => !document.querySelector(".top-sites"));
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#privacy-toggle", "aria-label"), "Show frequently visited sites");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, true);
+  await page.click("#privacy-toggle");
+  await page.waitForSelector(".top-sites");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, false);
+  await context.close();
+});
+
+test("a private window never reads or shows frequently visited sites", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    incognito: true,
+    errors,
+    label: "private-window"
+  });
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  assert.equal(await page.isHidden("#privacy-toggle"), true);
+  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  await context.close();
+});
+
+test("the privacy button stays hidden while frequently visited sites are off", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "privacy-hidden" });
+  assert.equal(await page.isHidden("#privacy-toggle"), true);
+  await context.close();
+});
+
+test("a permission revoked while no board was open switches the row off on the next tab", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    errors,
+    label: "revoked-offline"
+  });
+  await page.waitForFunction(() => window.__storage.settings.topSites === false);
+  assert.equal(await page.locator(".top-sites").count(), 0);
+  await page.click("#open-settings");
+  assert.equal(await page.isChecked('input[name="topSites"]'), false);
+  await context.close();
+});
+
+test("searching an empty board with frequently visited sites reports no matches", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    board: { groups: [] },
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "empty-search"
+  });
+  await page.waitForSelector(".top-sites");
+  await page.keyboard.press("/");
+  await page.keyboard.type("zzz-nothing");
+  assert.ok(await page.isVisible(".no-results"));
+  assert.equal(await page.isVisible(".empty"), false);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.isVisible(".empty"));
+  await context.close();
+});
+
+test("searching an empty board without the row keeps the first-run panel", async () => {
+  const { context, page } = await openBoard(browser, server, { board: { groups: [] }, errors, label: "empty-search-plain" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("zzz");
+  assert.ok(await page.isVisible(".empty"));
+  await context.close();
+});
+
+test("replacing the board from a backup keeps privacy mode", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true, privacy: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "import-privacy"
+  });
+  await page.click("#open-settings");
+  const backup = { app: "tessera", version: 1, settings: { theme: "dark" }, groups: [{ name: "Restored", links: [{ name: "Docs", url: "https://docs.example.org/" }] }] };
+  await page.setInputFiles("#import-file", { name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await page.click("#import-replace");
+  await page.click("#confirm-ok");
+  await page.waitForFunction(() => window.__storage.settings.theme === "dark");
+  assert.equal((await page.evaluate(() => window.__storage.settings)).privacy, true);
+  assert.equal(await page.evaluate(() => window.__topSitesOptions), undefined);
+  assert.equal(await page.locator(".top-sites").count(), 0);
   await context.close();
 });

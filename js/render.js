@@ -81,14 +81,35 @@ function groupSection(group, index, total, { settings, editing, actions }) {
   );
 }
 
-export function renderBoard(root, { board, settings, editing, actions }) {
+function topSitesSection(links, settings) {
+  const tiles = links.map((link) => {
+    const tile = viewTile(link, settings.openIn);
+    tile.dataset.search = searchText(link);
+    return tile;
+  });
+  return h(
+    "section",
+    { class: "group top-sites", "aria-labelledby": "top-sites-title" },
+    h(
+      "header",
+      { class: "group-head" },
+      h("h2", { class: "group-title", id: "top-sites-title" }, "Frequently visited"),
+      h("span", { class: "group-rule", "aria-hidden": "true" })
+    ),
+    h("div", { class: "grid" }, tiles)
+  );
+}
+
+export function renderBoard(root, { board, settings, editing, actions, topSites = [] }) {
   root.removeAttribute("aria-busy");
+  const top = !editing && topSites.length ? topSitesSection(topSites, settings) : null;
   if (!board.groups.length) {
-    root.replaceChildren(emptyState(actions));
+    root.replaceChildren(...(top ? [top, emptyState(actions), h("p", { class: "no-results", hidden: true })] : [emptyState(actions)]));
     return;
   }
   const total = board.groups.length;
   const sections = board.groups.map((group, index) => groupSection(group, index, total, { settings, editing, actions }));
+  if (top) sections.unshift(top);
   if (editing) {
     sections.push(h("button", { type: "button", class: "button add-group", onclick: actions.onAddGroup }, glyph("plus"), "New group"));
   }
@@ -100,15 +121,18 @@ export function applyFilter(root, query) {
   const needle = query.trim().toLocaleLowerCase();
   root.classList.toggle("searching", needle !== "");
   let first = null;
+  let fallback = null;
   let shown = 0;
   for (const group of root.querySelectorAll(".group")) {
+    const suggested = group.classList.contains("top-sites");
     let visible = 0;
     for (const tile of group.querySelectorAll(".tile[data-search]")) {
       const match = !needle || tile.dataset.search.includes(needle);
       tile.hidden = !match;
       if (match) {
         visible += 1;
-        first ??= tile;
+        if (suggested) fallback ??= tile;
+        else first ??= tile;
       }
     }
     const adder = group.querySelector(".tile-add");
@@ -121,5 +145,5 @@ export function applyFilter(root, query) {
     note.hidden = !needle || shown > 0;
     note.textContent = `Nothing matches “${query.trim()}”`;
   }
-  return first;
+  return first ?? fallback;
 }

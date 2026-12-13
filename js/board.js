@@ -5,14 +5,26 @@ import { glyph } from "./dom.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
-import { fillSettingsForm, openImportPicker, openSettings, wireSettings } from "./settings-dialog.js";
+import { fillSettingsForm, openImportPicker, openSettings, showSettingsError, wireSettings } from "./settings-dialog.js";
 import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
 import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
+import {
+  canReadTopSites,
+  isPrivateWindow,
+  loadTopSites,
+  releaseTopSites,
+  requestTopSites,
+  showsTopSites,
+  watchTopSitesPermission
+} from "./top-sites.js";
 
 const app = {
   board: emptyBoard(),
   settings: { ...DEFAULT_SETTINGS },
+  topSites: [],
+  topSitesTicket: 0,
+  topSitesPending: false,
   editing: false,
   revs: new Set()
 };
@@ -20,6 +32,7 @@ const app = {
 const root = document.getElementById("board");
 const search = document.getElementById("search");
 const editToggle = document.getElementById("edit-toggle");
+const privacyToggle = document.getElementById("privacy-toggle");
 
 function applySettings(settings) {
   app.settings = settings;
@@ -30,6 +43,17 @@ function applySettings(settings) {
   localStorage.setItem("tessera-size", settings.tileSize);
   document.body.classList.toggle("no-clock", !settings.clock);
   fillSettingsForm(settings);
+  if (!showsTopSites(settings)) app.topSites = [];
+}
+
+function updatePrivacyToggle() {
+  const hidden = app.settings.privacy;
+  const label = hidden ? "Show frequently visited sites" : "Hide frequently visited sites";
+  privacyToggle.replaceChildren(glyph(hidden ? "eyeOff" : "eye"));
+  privacyToggle.title = label;
+  privacyToggle.setAttribute("aria-label", label);
+  privacyToggle.setAttribute("aria-pressed", String(hidden));
+  privacyToggle.hidden = !app.settings.topSites || isPrivateWindow();
 }
 
 function updateEditToggle() {
@@ -41,9 +65,10 @@ function updateEditToggle() {
 }
 
 function render() {
-  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions });
+  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions, topSites: app.topSites });
   applyFilter(root, search.value);
   updateEditToggle();
+  updatePrivacyToggle();
 }
 
 async function commit(board, message, restore = null) {
@@ -124,15 +149,50 @@ const actions = {
   }
 };
 
-function changeSettings(settings) {
+function readTopSites(settings) {
+  return showsTopSites(settings) ? loadTopSites().catch(() => []) : Promise.resolve([]);
+}
+
+async function refreshTopSites() {
+  const ticket = ++app.topSitesTicket;
+  const links = await readTopSites(app.settings);
+  if (ticket !== app.topSitesTicket) return;
+  app.topSites = links;
+  render();
+}
+
+function storeSettings(settings) {
   applySettings(settings);
   render();
   saveSettings(settings);
+  refreshTopSites();
+}
+
+function reportSettingsProblem(message) {
+  if (document.getElementById("settings-dialog").open) showSettingsError(message);
+  else toast(message);
+}
+
+function changeSettings(next) {
+  const settings = app.topSitesPending ? { ...next, topSites: app.settings.topSites } : next;
+  if (settings.topSites && !app.settings.topSites) {
+    app.topSitesPending = true;
+    requestTopSites()
+      .catch(() => false)
+      .then((granted) => {
+        app.topSitesPending = false;
+        storeSettings({ ...app.settings, topSites: granted });
+        if (!granted) reportSettingsProblem("Firefox did not allow access to frequently visited sites");
+      });
+    return;
+  }
+  if (!settings.topSites && app.settings.topSites) releaseTopSites().catch(() => {});
+  storeSettings(settings);
 }
 
 function importBoard(mode, data) {
   if (mode === "replace") {
-    if (data.settings) changeSettings(data.settings);
+    if (data.settings) changeSettings({ ...data.settings, topSites: app.settings.topSites, privacy: app.settings.privacy });
     commit(data.board, `Imported ${countLinks(data.stats.links)}`);
     return;
   }
@@ -203,16 +263,25 @@ async function init() {
   wireKeyboard();
   document.getElementById("open-settings").append(glyph("settings"));
   document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
+  privacyToggle.addEventListener("click", () => changeSettings({ ...app.settings, privacy: !app.settings.privacy }));
   editToggle.addEventListener("click", () => {
     app.editing = !app.editing;
     render();
   });
 
-  const [board, settings] = await Promise.all([loadBoard(), loadSettings()]);
+  const [board, stored] = await Promise.all([loadBoard(), loadSettings()]);
   app.board = board;
+  const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
   applySettings(settings);
-  render();
-  startClock();
+  if (settings !== stored) saveSettings(settings);
+
+  watchTopSitesPermission(async () => {
+    if (app.settings.topSites && !(await canReadTopSites())) {
+      storeSettings({ ...app.settings, topSites: false });
+      return;
+    }
+    refreshTopSites();
+  });
 
   watchStorage({
     onBoard: (next, rev) => {
@@ -223,9 +292,12 @@ async function init() {
     onSettings: (next) => {
       applySettings(next);
       render();
+      refreshTopSites();
     }
   });
 
+  await refreshTopSites();
+  startClock();
   if (location.hash === "#settings") openSettings(app.settings);
 }
 

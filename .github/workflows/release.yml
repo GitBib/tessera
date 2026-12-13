@@ -89,7 +89,36 @@ jobs:
           LEAK_PATTERN: ${{ secrets.LEAK_PATTERN }}
         run: scripts/leakcheck.sh "web-ext-artifacts/tessera-${{ steps.version.outputs.version }}.zip"
 
+      - name: Find a package signed by an earlier release run
+        id: previous
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          run=""
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=signed-$VERSION" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id')
+          for id in $ids; do
+            origin=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.event + " " + .path')
+            if [ "$origin" = "release .github/workflows/release.yml" ]; then
+              run=$id
+              break
+            fi
+          done
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ -n "$run" ]; then
+            echo "AMO already signed $VERSION in run $run; reusing that package"
+          fi
+
+      - name: Download the earlier signed package
+        if: steps.previous.outputs.run != ''
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: signed-${{ steps.version.outputs.version }}
+          path: dist/signed
+          run-id: ${{ steps.previous.outputs.run }}
+          github-token: ${{ github.token }}
+
       - name: Sign with AMO (unlisted)
+        if: steps.previous.outputs.run == ''
         timeout-minutes: 35
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_ISSUER }}
@@ -97,6 +126,7 @@ jobs:
         run: npx web-ext sign --channel unlisted --artifacts-dir dist/signed --timeout 600000 --approval-timeout 1200000
 
       - name: Keep the signed package
+        if: steps.previous.outputs.run == ''
         uses: actions/upload-artifact@v7.0.2
         with:
           name: signed-${{ steps.version.outputs.version }}
@@ -132,7 +162,7 @@ jobs:
           {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
             echo
-            echo "Signed by Mozilla (unlisted). The .xpi matches the built zip file for file, apart from the signature in META-INF."
+            echo "Signed by Mozilla (unlisted). The .xpi holds the same files as the built zip, apart from the signature in META-INF; manifest.json carries the same data."
             echo
             echo '```'
             cat dist/release/SHA256SUMS

@@ -95,9 +95,11 @@ npx web-ext build
 Publishing a GitHub release with a version tag (`0.1.0` or `v0.1.0`) runs the release workflow. It
 checks that the tagged commit is on `master` with green CI, writes the version into `manifest.json`,
 runs the tests, the linter and a leak gate, builds the zip, has it signed by Mozilla as an unlisted
-add-on, confirms that the signed `.xpi` matches the zip file for file apart from the signature in
-`META-INF`, and attaches the zip, the `.xpi` and `SHA256SUMS` to the release. A failed run returns
-the release to draft. On a public repository the files also get a build provenance attestation:
+add-on, confirms that the signed `.xpi` holds the same files as the zip apart from the signature in
+`META-INF` (Mozilla reformats `manifest.json`, so its data is compared instead of its bytes), and
+attaches the zip, the `.xpi` and `SHA256SUMS` to the release. A failed run returns the release to
+draft. AMO signs each version once, so a re-published release reuses the package signed by the
+earlier run and verifies it against the fresh build. On a public repository the files also get a build provenance attestation:
 `gh attestation verify tessera-0.1.0.xpi --repo GitBib/tessera`.
 
 The workflow needs three repository secrets: `AMO_ISSUER` and `AMO_SECRET` (AMO API credentials) and

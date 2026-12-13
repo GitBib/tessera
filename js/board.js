@@ -228,10 +228,12 @@ async function refreshTopSites() {
   const ticket = ++app.topSitesTicket;
   const { links, query } = await readTopSites(app.settings);
   if (ticket !== app.topSitesTicket) return;
-  if (query && links.length) writeTopSitesCache(query, links);
+  if (query) {
+    writeTopSitesCache(query, links);
+    cacheTopSitesShown(links.length);
+  }
   app.topSites = links;
   app.topSitesPlaceholder = 0;
-  if (query && links.length) cacheTopSitesShown(links.length);
   render();
 }
 
@@ -353,7 +355,10 @@ async function init() {
   app.board = board;
   const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
   applySettings(settings);
-  if (settings !== stored) saveSettings(settings);
+  if (settings !== stored) {
+    saveSettings(settings);
+    clearTopSitesCache();
+  }
   const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
   if (cached) app.topSites = cached.links;
   else if (showsTopSites(settings)) {

@@ -727,3 +727,19 @@ test("changing what the row shows or turning it off drops the cache", async () =
   await page.waitForFunction(() => !(sessionStorage.getItem("__session") || "").includes("topSitesCache"));
   await context.close();
 });
+
+test("an empty answer from Firefox is remembered, so the next tab draws no placeholder row", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: [],
+    granted: ["topSites"],
+    errors,
+    label: "cache-empty"
+  });
+  await page.waitForFunction(() => sessionStorage.getItem("__session")?.includes("topSitesCache"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("tessera-top-shown")), "0");
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".top-sites-loading, .top-sites").count(), 0);
+  await context.close();
+});

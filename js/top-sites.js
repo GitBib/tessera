@@ -89,13 +89,18 @@ export function clearTopSitesCache() {
 }
 
 export async function loadTopSites({ count, hidden, exclude = [] }) {
-  if (!(await canReadTopSites())) return [];
+  if (!(await canReadTopSites())) throw new Error("No access to frequently visited sites");
   const seen = new Set([...hidden.map(siteHost), ...exclude]);
   const limit = Math.min(count + seen.size + SPARE, MAX_REQUEST);
   const links = [];
-  const home = browser.topSites.get({ newtab: true, includeFavicon: true, limit }).catch(() => []);
-  const history = browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }).catch(() => []);
-  collect(await home, links, seen, count);
-  if (links.length < count) collect(await history, links, seen, count);
+  const home = browser.topSites.get({ newtab: true, includeFavicon: true, limit }).catch(() => null);
+  const history = browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }).catch(() => null);
+  const homeSites = await home;
+  collect(homeSites ?? [], links, seen, count);
+  if (links.length < count) {
+    const historySites = await history;
+    if (!homeSites && !historySites) throw new Error("Firefox did not return frequently visited sites");
+    collect(historySites ?? [], links, seen, count);
+  }
   return links;
 }

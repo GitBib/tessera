@@ -1,0 +1,145 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      actions: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Read the version from the tag
+        id: version
+        run: |
+          if ! [[ "$TAG" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "release tag $TAG is not a version like 0.1.0 or v0.1.0" >&2
+            exit 1
+          fi
+          sha=$(git rev-parse HEAD)
+          if [ "$sha" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ] || [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "checked out $sha, but $TAG or the release event ($GITHUB_SHA) points elsewhere" >&2
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Require the tagged commit on master with green CI
+        env:
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/master || { echo "$TAG is not on master" >&2; exit 1; }
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --event push --branch master --json conclusion --jq 'map(select(.conclusion == "success")) | length')
+          if [ "$passed" = "0" ]; then
+            echo "CI has not passed on $SHA" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Stamp the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const file of ["manifest.json", "package.json"]) {
+              const data = JSON.parse(fs.readFileSync(file, "utf8"));
+              data.version = process.env.VERSION;
+              fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+            }
+          '
+          grep -n '"version"' manifest.json package.json
+
+      - name: Test, lint and build
+        run: |
+          npm test
+          npx web-ext lint --warnings-as-errors
+          npx web-ext build
+
+      - name: Leak gate
+        env:
+          LEAK_PATTERN: ${{ secrets.LEAK_PATTERN }}
+        run: scripts/leakcheck.sh "web-ext-artifacts/tessera-${{ steps.version.outputs.version }}.zip"
+
+      - name: Sign with AMO (unlisted)
+        timeout-minutes: 35
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_SECRET }}
+        run: npx web-ext sign --channel unlisted --artifacts-dir dist/signed --timeout 600000 --approval-timeout 1200000
+
+      - name: Keep the signed package
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signed-${{ steps.version.outputs.version }}
+          path: dist/signed/
+          if-no-files-found: error
+
+      - name: Verify the signed package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LEAK_PATTERN: ${{ secrets.LEAK_PATTERN }}
+        run: |
+          mkdir -p dist/release
+          xpi=$(find dist/signed -name '*.xpi' | head -n 1)
+          test -n "$xpi"
+          cp "web-ext-artifacts/tessera-$VERSION.zip" "dist/release/tessera-$VERSION.zip"
+          cp "$xpi" "dist/release/tessera-$VERSION.xpi"
+          scripts/verify-signed.sh "dist/release/tessera-$VERSION.zip" "dist/release/tessera-$VERSION.xpi"
+          scripts/leakcheck.sh "dist/release/tessera-$VERSION.xpi"
+          (cd dist/release && sha256sum "tessera-$VERSION.zip" "tessera-$VERSION.xpi" > SHA256SUMS)
+          cat dist/release/SHA256SUMS
+
+      - name: Attest build provenance
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            dist/release/tessera-${{ steps.version.outputs.version }}.zip
+            dist/release/tessera-${{ steps.version.outputs.version }}.xpi
+
+      - name: Attach files to the release
+        run: |
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/release/*
+          {
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+            echo
+            echo "Signed by Mozilla (unlisted). The .xpi matches the built zip file for file, apart from the signature in META-INF."
+            echo
+            echo '```'
+            cat dist/release/SHA256SUMS
+            echo '```'
+          } > dist/notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file dist/notes.md
+
+      - name: Return the release to draft on failure
+        if: failure() || cancelled()
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true

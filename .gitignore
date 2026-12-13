@@ -1,0 +1,6 @@
+web-ext-artifacts/
+node_modules/
+shots/
+.amo-upload-uuid
+.revmux/
+dist/

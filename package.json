@@ -1,0 +1,19 @@
+{
+  "name": "tessera",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "e2e": "node --test test/e2e/*.test.mjs",
+    "lint": "web-ext lint",
+    "build": "web-ext build",
+    "shots": "node scripts/shots.mjs",
+    "smoke": "web-ext build && node scripts/firefox-smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0",
+    "selenium-webdriver": "4.55.0",
+    "web-ext": "10.10.0"
+  }
+}

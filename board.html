@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Tab</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="board.css">
+  <script src="js/theme-boot.js"></script>
+  <script type="module" src="js/board.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="clock" id="clock">
+      <time class="clock-time" id="clock-time"><span id="clock-hours">00</span><span class="clock-colon" aria-hidden="true"><i></i><i></i></span><span id="clock-minutes">00</span></time>
+      <span class="clock-date" id="clock-date"></span>
+    </div>
+    <div class="brand" id="brand">
+      <img src="icon.svg" alt="" width="28" height="28">
+      <span>Tessera</span>
+    </div>
+    <div class="toolbar">
+      <label class="search">
+        <span class="visually-hidden">Search tiles</span>
+        <input id="search" type="search" placeholder="Search tiles" autocomplete="off" spellcheck="false">
+        <kbd class="search-key" aria-hidden="true">/</kbd>
+      </label>
+      <button type="button" class="button" id="edit-toggle" aria-pressed="false"></button>
+      <button type="button" class="icon-button" id="open-settings" title="Settings" aria-label="Settings"></button>
+    </div>
+  </header>
+
+  <main class="board" id="board" aria-busy="true"></main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="sheet" id="tile-dialog" aria-labelledby="tile-dialog-title">
+    <form method="dialog" id="tile-form" novalidate>
+      <header class="sheet-head">
+        <h2 id="tile-dialog-title">New tile</h2>
+        <button type="button" class="icon-button" data-close title="Close" aria-label="Close"></button>
+      </header>
+      <div class="sheet-body tile-editor">
+        <div class="tile-preview">
+          <span class="tile-icon preview-icon" id="tile-preview-icon"></span>
+        </div>
+        <div class="fields">
+          <label class="field">
+            <span>Name</span>
+            <input name="name" maxlength="80" autocomplete="off" placeholder="Media library">
+          </label>
+          <label class="field">
+            <span>Address</span>
+            <input name="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com" required>
+            <small class="field-error" id="tile-url-error"></small>
+          </label>
+          <label class="field">
+            <span>Description</span>
+            <input name="description" maxlength="160" autocomplete="off" placeholder="What it is for, in a few words">
+          </label>
+          <label class="field">
+            <span>Group</span>
+            <select name="group" id="tile-group"></select>
+          </label>
+          <label class="field" id="tile-new-group-field" hidden>
+            <span>New group name</span>
+            <input name="newGroup" maxlength="60" autocomplete="off">
+          </label>
+        </div>
+      </div>
+      <fieldset class="icon-picker">
+        <legend>Icon</legend>
+        <div class="segmented" role="tablist" id="icon-tabs">
+          <button type="button" role="tab" data-tab="set" aria-selected="true">Built-in</button>
+          <button type="button" role="tab" data-tab="url" aria-selected="false">Image URL</button>
+          <button type="button" role="tab" data-tab="file" aria-selected="false">Upload</button>
+          <button type="button" role="tab" data-tab="letters" aria-selected="false">Letters</button>
+        </div>
+        <div class="icon-panel" data-panel="set">
+          <input type="search" id="icon-filter" placeholder="Find an icon" autocomplete="off" spellcheck="false" aria-label="Find an icon">
+          <div class="icon-grid" id="icon-grid" role="listbox" aria-label="Icons"></div>
+        </div>
+        <div class="icon-panel" data-panel="url" hidden>
+          <label class="field">
+            <span>Image address</span>
+            <input id="icon-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/logo.png">
+          </label>
+          <p class="hint">The image is loaded from this address each time the board opens.</p>
+        </div>
+        <div class="icon-panel" data-panel="file" hidden>
+          <label class="file-drop">
+            <input type="file" id="icon-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml">
+            <span>Choose a PNG, JPEG, WebP, GIF or SVG image</span>
+          </label>
+          <p class="hint">The image is scaled down to 128 pixels and stored inside the add-on.</p>
+        </div>
+        <div class="icon-panel" data-panel="letters" hidden>
+          <p class="hint">The tile shows the first letters of its name on a coloured square.</p>
+        </div>
+      </fieldset>
+      <footer class="sheet-foot">
+        <button type="button" class="button danger" id="tile-delete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="button" data-close>Cancel</button>
+        <button type="submit" class="button primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="sheet narrow" id="group-dialog" aria-labelledby="group-dialog-title">
+    <form method="dialog" id="group-form">
+      <header class="sheet-head">
+        <h2 id="group-dialog-title">New group</h2>
+        <button type="button" class="icon-button" data-close title="Close" aria-label="Close"></button>
+      </header>
+      <div class="sheet-body">
+        <label class="field">
+          <span>Name</span>
+          <input name="name" maxlength="60" autocomplete="off" required>
+        </label>
+      </div>
+      <footer class="sheet-foot">
+        <span class="spacer"></span>
+        <button type="button" class="button" data-close>Cancel</button>
+        <button type="submit" class="button primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="sheet narrow" id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="sheet-body">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text"></p>
+      </div>
+      <footer class="sheet-foot">
+        <span class="spacer"></span>
+        <button type="submit" class="button" value="cancel">Cancel</button>
+        <button type="submit" class="button danger-solid" value="ok" id="confirm-ok">Delete</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <header class="sheet-head">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="icon-button" data-close title="Close" aria-label="Close"></button>
+      </header>
+      <div class="sheet-body settings">
+        <section class="settings-section">
+          <h3>Appearance</h3>
+          <div class="setting">
+            <span class="setting-label" id="theme-label">Theme</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
+              <label><input type="radio" name="theme" value="auto"><span>System</span></label>
+              <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+              <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+            </div>
+          </div>
+          <div class="setting">
+            <span class="setting-label" id="size-label">Tile size</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="size-label">
+              <label><input type="radio" name="tileSize" value="s"><span>Small</span></label>
+              <label><input type="radio" name="tileSize" value="m"><span>Medium</span></label>
+              <label><input type="radio" name="tileSize" value="l"><span>Large</span></label>
+            </div>
+          </div>
+          <label class="setting switch">
+            <span class="setting-label">Clock and date</span>
+            <input type="checkbox" name="clock" role="switch">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </section>
+        <section class="settings-section">
+          <h3>Links</h3>
+          <div class="setting">
+            <span class="setting-label" id="open-label">Open links</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="open-label">
+              <label><input type="radio" name="openIn" value="same"><span>In this tab</span></label>
+              <label><input type="radio" name="openIn" value="new"><span>In a new tab</span></label>
+            </div>
+          </div>
+        </section>
+        <section class="settings-section">
+          <h3>Backup</h3>
+          <p class="hint">A JSON file with your groups, tiles and settings. Use it to move the board to another browser.</p>
+          <div class="settings-actions">
+            <button type="button" class="button" id="export-button"></button>
+            <label class="button file-button">
+              <input type="file" id="import-file" accept="application/json,.json">
+              <span id="import-label"></span>
+            </label>
+          </div>
+          <div class="import-review" id="import-review" hidden>
+            <p id="import-summary"></p>
+            <div class="settings-actions">
+              <button type="button" class="button primary" id="import-merge">Add to current board</button>
+              <button type="button" class="button" id="import-replace">Replace everything</button>
+              <button type="button" class="button quiet" id="import-cancel">Cancel</button>
+            </div>
+          </div>
+          <p class="field-error" id="import-error" role="alert"></p>
+        </section>
+        <section class="settings-section">
+          <h3>Reset</h3>
+          <div class="settings-actions">
+            <button type="button" class="button danger" id="clear-board">Delete all groups and tiles</button>
+          </div>
+        </section>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

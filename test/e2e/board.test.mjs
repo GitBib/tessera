@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { launch, openBoard, serve } from "../../scripts/harness.mjs";
+
+let server;
+let browser;
+const errors = [];
+
+before(async () => {
+  server = await serve();
+  browser = await launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+  assert.deepEqual(errors, []);
+});
+
+const legacy = {
+  groups: [
+    {
+      name: "Media",
+      links: [
+        { name: "Shows", url: "https://shows.example.net/", description: "Series", icon: "icons/sonarr.png" },
+        { name: "Box", url: "http://192.0.2.10:8090/", description: "", icon: "" },
+        { name: "Evil", url: "javascript:alert(1)", description: "", icon: "" }
+      ]
+    },
+    { name: "Tools", links: [{ name: "Docs", url: "https://docs.example.org/", description: "", icon: "https://docs.example.org/x.png" }] }
+  ]
+};
+
+const storedBoard = (page) => page.evaluate(() => window.__storage.board);
+
+test("imports the legacy groups/links file and skips unsafe links", async () => {
+  const { context, page } = await openBoard(browser, server, { board: { groups: [] }, errors, label: "import" });
+  await page.click("#open-settings");
+  await page.setInputFiles("#import-file", { name: "links.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(legacy)) });
+  await page.waitForSelector("#import-review:not([hidden])");
+  const summary = await page.textContent("#import-summary");
+  assert.match(summary, /2 groups and 3 tiles/);
+  assert.match(summary, /Skipped 1/);
+  await page.click("#import-merge");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("a.tile").count(), 3);
+  const board = await storedBoard(page);
+  assert.deepEqual(board.groups.map((group) => group.name), ["Media", "Tools"]);
+  assert.equal(await page.getAttribute('a.tile[href="http://192.0.2.10:8090/"]', "href"), "http://192.0.2.10:8090/");
+  assert.equal(await page.locator('a.tile[href^="javascript"]').count(), 0);
+  await context.close();
+});
+
+test("exports settings and groups as a JSON download", async () => {
+  const { context, page } = await openBoard(browser, server, { settings: { theme: "dark" }, errors, label: "export" });
+  await page.click("#open-settings");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#export-button")]);
+  assert.match(download.suggestedFilename(), /^tessera-\d{4}-\d{2}-\d{2}\.json$/);
+  const data = JSON.parse(await readFile(await download.path(), "utf8"));
+  assert.equal(data.app, "tessera");
+  assert.equal(data.settings.theme, "dark");
+  assert.equal(data.groups.length, 4);
+  assert.ok(!("id" in data.groups[0].links[0]));
+  await context.close();
+});
+
+test("slash focuses search, Enter opens the first match, Escape clears", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "search" });
+  await page.keyboard.press("/");
+  await page.keyboard.type("upti");
+  assert.equal(await page.locator("a.tile:visible").count(), 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#search"), "");
+  assert.equal(await page.locator("a.tile:visible").count(), 14);
+  await page.keyboard.type("graf");
+  await Promise.all([page.waitForURL("https://grafana.example.net/"), page.keyboard.press("Enter")]);
+  await context.close();
+});
+
+test("drag and drop moves a tile into another group", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "dnd" });
+  await page.click("#edit-toggle");
+  const source = page.locator('.group[data-id="home"] .tile.editing', { hasText: "Jellyfin" });
+  const target = page.locator('.group[data-id="ops"] .tile.editing', { hasText: "Grafana" });
+  await source.dragTo(target, { targetPosition: { x: 10, y: 20 } });
+  await page.waitForFunction(() => window.__storage.board?.groups?.[1]?.links?.[0]?.name === "Jellyfin");
+  const board = await storedBoard(page);
+  assert.deepEqual(board.groups[1].links.map((link) => link.name), ["Jellyfin", "Grafana", "Uptime Kuma", "Proxmox", "Pi-hole"]);
+  assert.ok(!board.groups[0].links.some((link) => link.name === "Jellyfin"));
+  await context.close();
+});
+
+test("an external link can be dropped after an internal tile move", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "dnd-external" });
+  await page.click("#edit-toggle");
+  await page.locator(".tile.editing", { hasText: "Jellyfin" }).dragTo(page.locator(".tile.editing", { hasText: "Grafana" }), { targetPosition: { x: 10, y: 20 } });
+  await page.waitForFunction(() => window.__storage.board?.groups?.[1]?.links?.[0]?.name === "Jellyfin");
+  const accepted = await page.evaluate(() => {
+    const grid = document.querySelector('.group[data-id="work"] .grid');
+    const transfer = new DataTransfer();
+    transfer.setData("text/uri-list", "https://dropped.example.org/");
+    const over = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer });
+    grid.dispatchEvent(over);
+    grid.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return over.defaultPrevented;
+  });
+  assert.equal(accepted, true);
+  await page.waitForSelector("#tile-dialog[open]");
+  assert.equal(await page.inputValue('input[name="url"]'), "https://dropped.example.org/");
+  assert.equal(await page.inputValue("#tile-group"), "work");
+  await context.close();
+});
+
+test("Escape in the group dialog cancels a rename", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "rename" });
+  await page.click("#edit-toggle");
+  await page.click('.group[data-id="home"] [aria-label="Rename group"]');
+  await page.fill('#group-form input[name="name"]', "Changed");
+  await page.keyboard.press("Escape");
+  await page.click('.group[data-id="home"] [aria-label="Rename group"]');
+  await page.fill('#group-form input[name="name"]', "Changed again");
+  await page.click('#group-dialog .button[data-close]');
+  assert.equal(await page.textContent('.group[data-id="home"] h2'), "Home");
+  await page.click('.group[data-id="home"] [aria-label="Rename group"]');
+  await page.fill('#group-form input[name="name"]', "House");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('.group[data-id="home"] h2:has-text("House")');
+  await context.close();
+});
+
+test("undo restores the deleted tile without reverting later edits", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "undo-later" });
+  await page.click("#edit-toggle");
+  const tile = page.locator(".tile.editing", { hasText: "Immich" });
+  await tile.hover();
+  await tile.locator(".tile-remove").click();
+  await page.click('.group[data-id="ops"] [aria-label="Rename group"]');
+  await page.fill('#group-form input[name="name"]', "Servers");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('.group[data-id="ops"] h2:has-text("Servers")');
+  await page.click(".toast-action");
+  await page.waitForSelector('.tile.editing:has-text("Immich")');
+  const board = await storedBoard(page);
+  assert.equal(board.groups[1].name, "Servers");
+  assert.deepEqual(board.groups[0].links.map((link) => link.name).slice(0, 3), ["Home Assistant", "Jellyfin", "Immich"]);
+  await context.close();
+});
+
+test("a tile saved with letters keeps them when edited again", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "letters" });
+  await page.click("#edit-toggle");
+  await page.click('.tile.editing:has-text("Recipes")');
+  assert.equal(await page.getAttribute('#icon-tabs [data-tab="letters"]', "aria-selected"), "true");
+  await page.fill('input[name="name"]', "Grafana notes");
+  await page.click('#tile-form button[type="submit"]');
+  await page.waitForSelector('.tile.editing:has-text("Grafana notes")');
+  const board = await storedBoard(page);
+  assert.equal(board.groups[0].links.find((link) => link.name === "Grafana notes").icon, "");
+  await context.close();
+});
+
+test("deleting a tile can be undone", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "undo" });
+  await page.click("#edit-toggle");
+  const tile = page.locator(".tile.editing", { hasText: "Immich" });
+  await tile.hover();
+  await tile.locator(".tile-remove").click();
+  assert.equal(await page.locator(".tile.editing", { hasText: "Immich" }).count(), 0);
+  await page.click(".toast-action");
+  await page.waitForSelector('.tile.editing:has-text("Immich")');
+  await context.close();
+});
+
+test("adds a tile through the dialog and rejects non-http addresses", async () => {
+  const { context, page } = await openBoard(browser, server, { board: { groups: [] }, errors, label: "add" });
+  await page.click(".empty .button.primary");
+  await page.fill('input[name="name"]', "Example");
+  await page.fill('input[name="url"]', "javascript:alert(1)");
+  await page.click('#tile-form button[type="submit"]');
+  assert.match(await page.textContent("#tile-url-error"), /web address/);
+  assert.ok(await page.locator("#tile-dialog[open]").isVisible());
+  await page.fill('input[name="url"]', "example.org/start");
+  await page.click('#tile-form button[type="submit"]');
+  await page.waitForSelector('a.tile[href="https://example.org/start"]');
+  const board = await storedBoard(page);
+  assert.equal(board.groups[0].name, "Links");
+  assert.equal(board.groups[0].links[0].name, "Example");
+  await context.close();
+});
+
+test("settings apply at once and persist", async () => {
+  const { context, page } = await openBoard(browser, server, { settings: { theme: "light" }, errors, label: "settings" });
+  await page.click("#open-settings");
+  await page.click('label:has(input[name="theme"][value="dark"])');
+  await page.click('label:has(input[name="tileSize"][value="l"])');
+  await page.click('label:has(input[name="openIn"][value="new"])');
+  assert.equal(await page.getAttribute("html", "data-theme"), "dark");
+  assert.equal(await page.getAttribute("html", "data-size"), "l");
+  assert.equal(await page.getAttribute("a.tile >> nth=0", "target"), "_blank");
+  const settings = await page.evaluate(() => window.__storage.settings);
+  assert.deepEqual(settings, { theme: "dark", tileSize: "l", openIn: "new", clock: true });
+  await context.close();
+});

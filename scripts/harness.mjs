@@ -1,0 +1,121 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, join, normalize, resolve } from "node:path";
+import { chromium } from "playwright";
+
+const root = resolve(import.meta.dirname, "..");
+const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
+
+const tile = (name, host, description, icon = "") => ({ name, url: `https://${host}/`, description, icon: icon ? `icons/${icon}.png` : "" });
+
+export const demo = {
+  groups: [
+    {
+      id: "home",
+      name: "Home",
+      links: [
+        tile("Home Assistant", "home.example.net", "Lights, heating, sensors", "home-assistant"),
+        tile("Jellyfin", "media.example.net", "Films and series", "jellyfin"),
+        tile("Immich", "photos.example.net", "Family photo library", "immich"),
+        tile("Nextcloud", "cloud.example.net", "Files and calendars", "nextcloud"),
+        tile("Paperless", "docs.example.net", "Scanned documents", "paperless-ngx"),
+        tile("Recipes", "food.example.net", "What to cook this week")
+      ]
+    },
+    {
+      id: "ops",
+      name: "Monitoring",
+      links: [
+        tile("Grafana", "grafana.example.net", "Dashboards", "grafana"),
+        tile("Uptime Kuma", "status.example.net", "Uptime checks and alerts", "uptime-kuma"),
+        tile("Proxmox", "pve.example.net", "Virtual machines", "proxmox"),
+        tile("Pi-hole", "dns.example.net", "Network-wide ad blocking", "pi-hole")
+      ]
+    },
+    {
+      id: "work",
+      name: "Daily",
+      links: [
+        tile("GitHub", "github.com", "Code and reviews", "github"),
+        tile("Mail", "mail.example.org", "", "proton-mail"),
+        tile("Feeds", "rss.example.net", "Morning reading", "freshrss"),
+        tile("Mozilla", "www.mozilla.org", "")
+      ]
+    },
+    { id: "later", name: "Reading list", collapsed: true, links: [tile("Example", "example.com", "Read later")] }
+  ]
+};
+
+function stub({ board, settings }) {
+  const data = { board, settings };
+  const listeners = [];
+  const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  window.__opened = [];
+  window.__storage = data;
+  window.browser = {
+    storage: {
+      local: {
+        async get(keys) {
+          const list = typeof keys === "string" ? [keys] : keys;
+          return Object.fromEntries(list.filter((key) => data[key] !== undefined).map((key) => [key, clone(data[key])]));
+        },
+        async set(items) {
+          const changes = {};
+          for (const [key, value] of Object.entries(items)) {
+            changes[key] = { oldValue: clone(data[key]), newValue: clone(value) };
+            data[key] = clone(value);
+          }
+          setTimeout(() => listeners.forEach((listener) => listener(changes, "local")), 0);
+        }
+      },
+      onChanged: { addListener: (listener) => listeners.push(listener) }
+    },
+    runtime: { getURL: (path) => `${location.origin}/${path}` },
+    tabs: { create: async (options) => window.__opened.push(options.url) }
+  };
+  localStorage.setItem("tessera-theme", settings?.theme || "auto");
+  localStorage.setItem("tessera-size", settings?.tileSize || "m");
+}
+
+export function serve() {
+  const server = createServer(async (request, response) => {
+    const path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname)).replace(/^([/\\])+/, "");
+    const file = join(root, path || "board.html");
+    if (!file.startsWith(root)) return response.writeHead(403).end();
+    try {
+      if (!(await stat(file)).isFile()) throw new Error("not a file");
+      response.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });
+      createReadStream(file).pipe(response);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
+}
+
+export function launch() {
+  return chromium.launch({ headless: true, args: ["--mute-audio"] });
+}
+
+export async function openBoard(browser, server, { board = demo, settings = {}, viewport, errors = [], label = "page" } = {}) {
+  const context = await browser.newContext({
+    viewport: viewport || { width: 1440, height: 960 },
+    deviceScaleFactor: 2,
+    timezoneId: "UTC",
+    locale: "en-GB",
+    acceptDownloads: true
+  });
+  await context.addInitScript(stub, {
+    board,
+    settings: { theme: "auto", tileSize: "m", openIn: "same", clock: true, ...settings }
+  });
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>stub</title>" }));
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(`${label}: ${error.message}`));
+  page.on("console", (message) => message.type() === "error" && errors.push(`${label}: ${message.text()}`));
+  await page.clock.setFixedTime(new Date("2026-12-12T09:41:00Z"));
+  await page.goto(`http://127.0.0.1:${server.address().port}/board.html`);
+  await page.waitForSelector("#board:not([aria-busy])");
+  return { context, page };
+}

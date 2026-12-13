@@ -1,0 +1,232 @@
+import { startClock } from "./clock.js";
+import { askGroupName, confirmAction, toast, wireGroupForm } from "./dialogs.js";
+import { wireDragAndDrop } from "./dnd.js";
+import { glyph } from "./dom.js";
+import * as ops from "./ops.js";
+import { applyFilter, renderBoard } from "./render.js";
+import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
+import { fillSettingsForm, openImportPicker, openSettings, wireSettings } from "./settings-dialog.js";
+import { loadBoard, loadSettings, saveBoard, saveSettings, watchStorage } from "./store.js";
+import { countLinks } from "./text.js";
+import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
+
+const app = {
+  board: emptyBoard(),
+  settings: { ...DEFAULT_SETTINGS },
+  editing: false,
+  revs: new Set()
+};
+
+const root = document.getElementById("board");
+const search = document.getElementById("search");
+const editToggle = document.getElementById("edit-toggle");
+
+function applySettings(settings) {
+  app.settings = settings;
+  const html = document.documentElement;
+  html.dataset.theme = settings.theme;
+  html.dataset.size = settings.tileSize;
+  localStorage.setItem("tessera-theme", settings.theme);
+  localStorage.setItem("tessera-size", settings.tileSize);
+  document.body.classList.toggle("no-clock", !settings.clock);
+  fillSettingsForm(settings);
+}
+
+function updateEditToggle() {
+  editToggle.replaceChildren(glyph(app.editing ? "check" : "edit"), app.editing ? "Done" : "Edit");
+  editToggle.setAttribute("aria-pressed", String(app.editing));
+  editToggle.classList.toggle("primary", app.editing);
+  editToggle.hidden = !app.board.groups.length && !app.editing;
+  document.body.classList.toggle("editing", app.editing);
+}
+
+function render() {
+  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions });
+  applyFilter(root, search.value);
+  updateEditToggle();
+}
+
+async function commit(board, message, restore = null) {
+  app.board = board;
+  render();
+  const rev = crypto.randomUUID();
+  app.revs.add(rev);
+  await saveBoard(board, rev);
+  if (!message) return;
+  toast(message, restore ? { label: "Undo", run: () => commit(restore(app.board), "Restored") } : null);
+}
+
+function deleteLink(linkId) {
+  const found = ops.findLink(app.board, linkId);
+  if (!found) return;
+  const { group, index, link } = structuredClone(found);
+  return commit(ops.removeLink(app.board, linkId), "Tile deleted", (current) => ops.restoreLink(current, group, index, link));
+}
+
+async function editLink(link, groupId) {
+  const result = await openTileDialog({ groups: app.board.groups, groupId, link });
+  if (!result) return;
+  if (result.deleted) {
+    await deleteLink(link.id);
+    return;
+  }
+  let board = app.board;
+  let targetId = result.groupId;
+  const groupName = result.newGroupName || (board.groups.some((group) => group.id === targetId) ? null : result.groupName);
+  if (groupName) {
+    const created = ops.addGroup(board, groupName);
+    board = created.board;
+    targetId = created.group.id;
+  }
+  board = ops.saveLink(board, targetId, { ...result.link, id: link?.id });
+  await commit(board, link?.id ? "Tile saved" : "Tile added");
+}
+
+const actions = {
+  onAddLink: (groupId) => editLink(null, typeof groupId === "string" ? groupId : app.board.groups[0]?.id),
+  onEditLink: (linkId) => {
+    const found = ops.findLink(app.board, linkId);
+    if (found) editLink(found.link, found.group.id);
+  },
+  onRemoveLink: deleteLink,
+  onAddGroup: async () => {
+    const name = await askGroupName({ title: "New group" });
+    if (name) await commit(ops.addGroup(app.board, name).board);
+  },
+  onRenameGroup: async (groupId) => {
+    const group = app.board.groups.find((item) => item.id === groupId);
+    const name = group && (await askGroupName({ title: "Rename group", value: group.name }));
+    if (name) await commit(ops.renameGroup(app.board, groupId, name));
+  },
+  onMoveGroup: (groupId, delta) => commit(ops.moveGroup(app.board, groupId, delta)),
+  onRemoveGroup: async (groupId) => {
+    const group = app.board.groups.find((item) => item.id === groupId);
+    if (!group) return;
+    if (group.links.length) {
+      const ok = await confirmAction({
+        title: `Delete “${group.name}”?`,
+        text: `The group and its ${countLinks(group.links.length)} will be removed from the board.`
+      });
+      if (!ok) return;
+    }
+    const index = app.board.groups.findIndex((item) => item.id === groupId);
+    if (index === -1) return;
+    const snapshot = structuredClone(app.board.groups[index]);
+    await commit(ops.removeGroup(app.board, groupId), "Group deleted", (current) => ops.restoreGroup(current, snapshot, index));
+  },
+  onToggleGroup: (groupId) => {
+    const group = app.board.groups.find((item) => item.id === groupId);
+    if (group) commit(ops.setCollapsed(app.board, groupId, !group.collapsed));
+  },
+  onImport: () => {
+    openSettings(app.settings);
+    openImportPicker();
+  }
+};
+
+function changeSettings(settings) {
+  applySettings(settings);
+  render();
+  saveSettings(settings);
+}
+
+function importBoard(mode, data) {
+  if (mode === "replace") {
+    if (data.settings) changeSettings(data.settings);
+    commit(data.board, `Imported ${countLinks(data.stats.links)}`);
+    return;
+  }
+  const { board, added } = ops.mergeBoards(app.board, data.board);
+  commit(board, added ? `Added ${countLinks(added)}` : "Nothing new to add");
+}
+
+function isTyping(target) {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+function wireKeyboard() {
+  document.addEventListener("keydown", (event) => {
+    if (document.querySelector("dialog[open]") || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "/" && !isTyping(event.target)) {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    }
+  });
+  search.addEventListener("input", () => applyFilter(root, search.value));
+  search.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && search.value.trim()) {
+      event.preventDefault();
+      applyFilter(root, search.value)?.click();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      if (search.value) {
+        search.value = "";
+        applyFilter(root, "");
+      } else {
+        search.blur();
+      }
+    } else if (event.key === "ArrowDown") {
+      const first = applyFilter(root, search.value);
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+}
+
+async function init() {
+  wireTileDialog();
+  wireGroupForm();
+  wireSettings({
+    getState: () => ({ board: app.board, settings: app.settings }),
+    onSettings: changeSettings,
+    onImport: importBoard,
+    onClear: () => {
+      const previous = structuredClone(app.board);
+      return commit(emptyBoard(), "Board cleared", (current) => ops.restoreBoard(current, previous));
+    }
+  });
+  wireDragAndDrop(root, {
+    isEditing: () => app.editing,
+    onMove: (linkId, groupId, index) => commit(ops.moveLink(app.board, linkId, groupId, index)),
+    onDropUrl: (groupId, url, title) => {
+      const link = normalizeLink({ url, name: title });
+      if (!link) {
+        toast("Only http and https links can be added");
+        return;
+      }
+      editLink({ ...link, id: undefined }, groupId || app.board.groups[0]?.id);
+    }
+  });
+  wireKeyboard();
+  document.getElementById("open-settings").append(glyph("settings"));
+  document.getElementById("open-settings").addEventListener("click", () => openSettings(app.settings));
+  editToggle.addEventListener("click", () => {
+    app.editing = !app.editing;
+    render();
+  });
+
+  const [board, settings] = await Promise.all([loadBoard(), loadSettings()]);
+  app.board = board;
+  applySettings(settings);
+  render();
+  startClock();
+
+  watchStorage({
+    onBoard: (next, rev) => {
+      if (rev && app.revs.delete(rev)) return;
+      app.board = next;
+      render();
+    },
+    onSettings: (next) => {
+      applySettings(next);
+      render();
+    }
+  });
+
+  if (location.hash === "#settings") openSettings(app.settings);
+}
+
+init();

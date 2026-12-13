@@ -58,6 +58,7 @@ function applySettings(settings) {
   html.dataset.clock = settings.clock ? "on" : "off";
   cacheLayout({ settings });
   fillSettingsForm(settings);
+  updatePrivacyToggle();
   if (!showsTopSites(settings)) app.topSites = [];
 }
 
@@ -320,7 +321,6 @@ async function init() {
     app.editing = !app.editing;
     render();
   });
-  updatePrivacyToggle();
 
   const [board, stored] = await Promise.all([loadBoard(), loadSettings()]);
   app.board = board;

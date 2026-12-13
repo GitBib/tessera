@@ -628,3 +628,16 @@ for (const [name, settings, viewport] of [
     await context.close();
   });
 }
+
+test("the clock never runs into the toolbar just above the narrow layout", async () => {
+  const { context, page } = await openBoard(browser, server, { viewport: { width: 724, height: 900 }, errors, label: "header-fit" });
+  await page.click("#edit-toggle");
+  const [clockRight, toolbarLeft, scrollWidth] = await page.evaluate(() => [
+    document.getElementById("clock-time").getBoundingClientRect().right,
+    document.querySelector(".toolbar").getBoundingClientRect().left,
+    document.documentElement.scrollWidth
+  ]);
+  assert.ok(clockRight <= toolbarLeft, `${clockRight} > ${toolbarLeft}`);
+  assert.equal(scrollWidth, 724);
+  await context.close();
+});

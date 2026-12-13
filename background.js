@@ -38,6 +38,9 @@ async function cacheStoredLayout() {
 
 browser.runtime.onInstalled.addListener(createMenus);
 browser.runtime.onInstalled.addListener(cacheStoredLayout);
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.board || changes.settings)) cacheStoredLayout();
+});
 browser.runtime.onStartup.addListener(createMenus);
 
 browser.menus.onClicked.addListener(async (info, tab) => {

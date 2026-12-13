@@ -818,18 +818,47 @@ test("an outdated local copy is replaced by what Firefox has stored", async () =
   await context.close();
 });
 
-test("privacy mode turned on elsewhere hides private groups once Firefox storage answers", async () => {
+test("a private window ignores its own copy, so private groups never flash", async () => {
   const board = structuredClone(demo);
   board.groups[1].private = true;
-  const { context, page } = await openBoard(browser, server, { board, settings: { privacy: true }, errors, label: "stale-privacy" });
+  const { context, page } = await openBoard(browser, server, { board, settings: { privacy: true }, incognito: true, errors, label: "stale-privacy" });
   assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
   await page.evaluate(() => {
     const settings = JSON.parse(localStorage.getItem("tessera-settings"));
     localStorage.setItem("tessera-settings", JSON.stringify({ ...settings, privacy: false }));
   });
+  await context.addInitScript(() => {
+    window.__flashed = false;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Monitoring")) window.__flashed = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
   await context.addInitScript(...slowStorage(300));
   await page.reload();
-  await page.waitForFunction(() => window.__storage && document.querySelector("#privacy-toggle")?.getAttribute("aria-pressed") === "true");
-  assert.equal(await page.locator(".group h2", { hasText: "Monitoring" }).count(), 0);
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__flashed), false);
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  await context.close();
+});
+
+test("changes made before Firefox storage answers are refused instead of overwriting newer data", async () => {
+  const { context, page } = await openBoard(browser, server, { errors, label: "early-edit" });
+  await page.evaluate(() => {
+    const board = JSON.parse(localStorage.getItem("tessera-board"));
+    board.groups[0].name = "Old name";
+    localStorage.setItem("tessera-board", JSON.stringify(board));
+  });
+  await context.addInitScript(...slowStorage(800));
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  await page.locator(".group-toggle").first().click();
+  await page.locator("#toast", { hasText: "still loading" }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll(".group h2")].some((title) => title.textContent === "Home"));
+  const stored = await page.evaluate(() => window.__storage.board);
+  assert.equal(stored.groups[0].name, "Home");
+  assert.notEqual(stored.groups[0].collapsed, true);
+  await page.locator(".group-toggle").first().click();
+  await page.waitForFunction(() => window.__storage.board.groups[0].collapsed === true);
   await context.close();
 });

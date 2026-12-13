@@ -20,6 +20,7 @@ import {
   requestTopSites,
   showsTopSites,
   topSitesQuery,
+  isPrivateWindow,
   watchTopSitesPermission,
   writeTopSitesCache
 } from "./top-sites.js";
@@ -31,6 +32,7 @@ const app = {
   topSitesTicket: 0,
   topSitesPending: false,
   topSitesPlaceholder: 0,
+  confirmed: false,
   editing: false,
   revs: new Set()
 };
@@ -112,6 +114,7 @@ function render() {
 }
 
 async function commit(board, message, restore = null) {
+  if (stillLoading()) return;
   app.board = board;
   render();
   if (app.settings.privacy) refreshTopSites();
@@ -238,7 +241,14 @@ async function refreshTopSites() {
   render();
 }
 
+function stillLoading() {
+  if (app.confirmed) return false;
+  toast("The board is still loading, try again in a moment");
+  return true;
+}
+
 function storeSettings(settings) {
+  if (stillLoading()) return;
   applySettings(settings);
   render();
   saveSettings(settings);
@@ -321,6 +331,7 @@ function wireKeyboard() {
 
 async function showBoard(board, stored, topCache) {
   const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
+  if (hidesShownGroup(board)) concealPrivate();
   app.board = board;
   applySettings(settings);
   const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
@@ -366,13 +377,13 @@ async function init() {
 
   const reading = Promise.all([loadBoard(), loadSettings()]);
   const topCache = await readTopSitesCache();
-  const copy = cachedBoardAndSettings();
+  const copy = isPrivateWindow() ? null : cachedBoardAndSettings();
   const early = copy && (await showBoard(loadStoredBoard(copy.board), normalizeSettings(copy.settings), topCache));
   const [board, stored] = await reading;
-  const changedMeanwhile = early && (app.board !== early.board || app.settings !== early.settings);
   const same = early && JSON.stringify([early.board, early.stored]) === JSON.stringify([board, stored]);
-  const { settings, cached } = same || changedMeanwhile ? early : await showBoard(board, stored, topCache);
-  if (!changedMeanwhile && stored.topSites && !settings.topSites) {
+  const { settings, cached } = same ? early : await showBoard(board, stored, topCache);
+  app.confirmed = true;
+  if (stored.topSites && !settings.topSites) {
     saveSettings(settings);
     clearTopSitesCache();
   }

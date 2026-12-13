@@ -115,6 +115,21 @@ function stub({ board, settings, topSites, granted, answer, incognito }) {
           setTimeout(() => listeners.forEach((listener) => listener(changes, "local")), 0);
         }
       },
+      session: {
+        async get(key) {
+          const stored = JSON.parse(sessionStorage.getItem("__session") || "{}");
+          return key in stored ? { [key]: stored[key] } : {};
+        },
+        async set(items) {
+          const stored = JSON.parse(sessionStorage.getItem("__session") || "{}");
+          sessionStorage.setItem("__session", JSON.stringify({ ...stored, ...items }));
+        },
+        async remove(key) {
+          const stored = JSON.parse(sessionStorage.getItem("__session") || "{}");
+          delete stored[key];
+          sessionStorage.setItem("__session", JSON.stringify(stored));
+        }
+      },
       onChanged: { addListener: (listener) => listeners.push(listener) }
     },
     runtime: { getURL: (path) => `${location.origin}/${path}` },

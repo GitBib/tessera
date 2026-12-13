@@ -2,6 +2,7 @@ import { cacheLayout } from "./js/layout-cache.js";
 import { addToInbox } from "./js/ops.js";
 import { normalizeLink } from "./js/schema.js";
 import { loadBoard, loadSettings, saveBoard } from "./js/store.js";
+import { clearTopSitesCache } from "./js/top-sites.js";
 
 const MENU_ID = "tessera-add";
 const BADGE_MS = 1800;
@@ -38,6 +39,9 @@ async function cacheStoredLayout() {
 
 browser.runtime.onInstalled.addListener(createMenus);
 browser.runtime.onInstalled.addListener(cacheStoredLayout);
+browser.permissions.onRemoved.addListener((removed) => {
+  if (removed.permissions?.includes("topSites")) clearTopSitesCache();
+});
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && (changes.board || changes.settings)) cacheStoredLayout();
 });

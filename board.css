@@ -778,8 +778,20 @@ a.tile:active {
   text-align: center;
 }
 
-.searching .top-sites ~ .empty {
+.searching .top-sites ~ .empty,
+.searching .top-sites-loading ~ .empty {
   display: none;
+}
+
+.tile-skeleton {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tile-skeleton .tile-icon {
+  background: var(--line);
+  opacity: 0.5;
 }
 
 .empty {

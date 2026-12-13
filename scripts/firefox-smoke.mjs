@@ -138,6 +138,10 @@ try {
   `);
   check(topNames.length > 0 && enabled === true, `frequently visited sites show Firefox's list (${topNames.join(", ")})`);
 
+  const cachedCount = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1];
+    browser.storage.session.get("topSitesCache").then((stored) => done(stored.topSitesCache?.links?.length ?? 0), (error) => done(String(error)));`);
+  check(cachedCount === topNames.length, `the row is kept in session memory for the next tab (${cachedCount})`);
+
   await driver.findElement(By.css("#settings-dialog [data-close]")).click();
   await driver.findElement(By.id("privacy-toggle")).click();
   await driver.wait(async () => (await driver.findElements(By.css(".top-sites"))).length === 0, 5000);

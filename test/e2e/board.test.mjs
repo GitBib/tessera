@@ -641,3 +641,127 @@ test("the clock never runs into the toolbar just above the narrow layout", async
   assert.equal(scrollWidth, 724);
   await context.close();
 });
+
+test("the board shows at once while Firefox is still reading frequently visited sites", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "fast-paint"
+  });
+  await page.waitForSelector(".top-sites");
+  await context.addInitScript(() => {
+    const get = browser.topSites.get;
+    browser.topSites.get = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return get(...args);
+    };
+  });
+  await page.evaluate(() => sessionStorage.removeItem("__session"));
+  const started = Date.now();
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.ok(Date.now() - started < 1200, "the board waited for top sites");
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  assert.equal(await page.locator(".top-sites-loading .tile-skeleton").count(), 7);
+  await page.waitForSelector(".top-sites .tile-name");
+  assert.equal(await page.locator(".top-sites-loading").count(), 0);
+  assert.equal(await page.locator(".top-sites a.tile").count(), 7);
+  await context.close();
+});
+
+async function openWithTopSites(label) {
+  const opened = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label
+  });
+  await opened.page.waitForSelector(".top-sites .tile-name");
+  await opened.page.waitForFunction(() => sessionStorage.getItem("__session")?.includes("topSitesCache"));
+  return opened;
+}
+
+test("a recent new tab reuses frequently visited sites without asking Firefox again", async () => {
+  const { context, page } = await openWithTopSites("cache-fresh");
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".top-sites a.tile").count(), 7);
+  assert.equal(await page.locator(".top-sites-loading").count(), 0);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.__topSitesCalls), undefined);
+  await context.close();
+});
+
+test("an old cache shows at once and is refreshed in the background", async () => {
+  const { context, page } = await openWithTopSites("cache-stale");
+  await page.evaluate(() => {
+    const stored = JSON.parse(sessionStorage.getItem("__session"));
+    stored.topSitesCache.at -= 16 * 60 * 1000;
+    stored.topSitesCache.links[0].name = "Old entry";
+    sessionStorage.setItem("__session", JSON.stringify(stored));
+  });
+  await context.addInitScript(() => {
+    const get = browser.topSites.get;
+    browser.topSites.get = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return get(...args);
+    };
+  });
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".top-sites .tile-name").first().textContent(), "Old entry");
+  await page.waitForFunction(() => document.querySelector(".top-sites .tile-name")?.textContent === "Wikipedia");
+  assert.ok((await page.evaluate(() => window.__topSitesCalls)).length >= 1);
+  await context.close();
+});
+
+test("changing what the row shows or turning it off drops the cache", async () => {
+  const { context, page } = await openWithTopSites("cache-reset");
+  await page.click("#open-settings");
+  await page.locator("#top-sites-count").fill("3");
+  await page.waitForFunction(() => document.querySelectorAll(".top-sites .tile").length === 3);
+  await page.click('label:has(input[name="topSites"])');
+  await page.waitForFunction(() => !(sessionStorage.getItem("__session") || "").includes("topSitesCache"));
+  await context.close();
+});
+
+test("an empty answer from Firefox is remembered, so the next tab draws no placeholder row", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: [],
+    granted: ["topSites"],
+    errors,
+    label: "cache-empty"
+  });
+  await page.waitForFunction(() => sessionStorage.getItem("__session")?.includes("topSitesCache"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("tessera-top-shown")), "0");
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.equal(await page.locator(".top-sites-loading, .top-sites").count(), 0);
+  await context.close();
+});
+
+test("a row built while one Firefox query failed is shown but not cached", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "cache-partial"
+  });
+  await page.waitForSelector(".top-sites");
+  await context.addInitScript(() => {
+    const get = browser.topSites.get;
+    browser.topSites.get = (options) => (options.newtab ? get(options) : Promise.reject(new Error("history unavailable")));
+  });
+  await page.evaluate(() => sessionStorage.removeItem("__session"));
+  await page.reload();
+  await page.waitForSelector(".top-sites .tile-name");
+  assert.equal(await page.locator(".top-sites a.tile").count(), 5);
+  await page.waitForTimeout(300);
+  assert.ok(!(await page.evaluate(() => sessionStorage.getItem("__session") || "")).includes("topSitesCache"));
+  await context.close();
+});

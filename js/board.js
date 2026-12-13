@@ -1,7 +1,7 @@
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
-import { cacheLayout } from "./layout-cache.js";
+import { cacheLayout, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
@@ -11,12 +11,17 @@ import { countLinks } from "./text.js";
 import { openTileDialog, wireTileDialog } from "./tile-dialog.js";
 import {
   canReadTopSites,
+  clearTopSitesCache,
   loadTopSites,
+  matchTopSitesCache,
   privateHosts,
+  readTopSitesCache,
   releaseTopSites,
   requestTopSites,
   showsTopSites,
-  watchTopSitesPermission
+  topSitesQuery,
+  watchTopSitesPermission,
+  writeTopSitesCache
 } from "./top-sites.js";
 
 const app = {
@@ -25,6 +30,7 @@ const app = {
   topSites: [],
   topSitesTicket: 0,
   topSitesPending: false,
+  topSitesPlaceholder: 0,
   editing: false,
   revs: new Set()
 };
@@ -92,7 +98,14 @@ function updateEditToggle() {
 }
 
 function render() {
-  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions, topSites: app.topSites });
+  renderBoard(root, {
+    board: app.board,
+    settings: app.settings,
+    editing: app.editing,
+    actions,
+    topSites: app.topSites,
+    placeholder: app.topSitesPlaceholder
+  });
   applyFilter(root, search.value);
   updateEditToggle();
   updatePrivacyToggle();
@@ -197,17 +210,31 @@ const actions = {
   }
 };
 
-function readTopSites(settings) {
-  if (!showsTopSites(settings)) return Promise.resolve([]);
-  const exclude = settings.privacy ? privateHosts(app.board) : [];
-  return loadTopSites({ count: settings.topSitesCount, hidden: settings.topSitesHidden, exclude }).catch(() => []);
+function currentTopSitesQuery(settings) {
+  return topSitesQuery(settings, settings.privacy ? privateHosts(app.board) : []);
+}
+
+async function readTopSites(settings) {
+  if (!showsTopSites(settings)) return { links: [] };
+  const query = currentTopSitesQuery(settings);
+  try {
+    const { links, complete } = await loadTopSites(query);
+    return complete ? { links, query } : { links };
+  } catch {
+    return { links: [] };
+  }
 }
 
 async function refreshTopSites() {
   const ticket = ++app.topSitesTicket;
-  const links = await readTopSites(app.settings);
+  const { links, query } = await readTopSites(app.settings);
   if (ticket !== app.topSitesTicket) return;
+  if (query) {
+    writeTopSitesCache(query, links);
+    cacheTopSitesShown(links.length);
+  }
   app.topSites = links;
+  app.topSitesPlaceholder = 0;
   render();
 }
 
@@ -236,7 +263,10 @@ function changeSettings(next) {
       });
     return;
   }
-  if (!settings.topSites && app.settings.topSites) releaseTopSites().catch(() => {});
+  if (!settings.topSites && app.settings.topSites) {
+    releaseTopSites().catch(() => {});
+    clearTopSitesCache();
+  }
   storeSettings(settings);
 }
 
@@ -322,14 +352,24 @@ async function init() {
     render();
   });
 
-  const [board, stored] = await Promise.all([loadBoard(), loadSettings()]);
+  const [board, stored, topCache] = await Promise.all([loadBoard(), loadSettings(), readTopSitesCache()]);
   app.board = board;
   const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
   applySettings(settings);
-  if (settings !== stored) saveSettings(settings);
+  if (settings !== stored) {
+    saveSettings(settings);
+    clearTopSitesCache();
+  }
+  const cached = showsTopSites(settings) ? matchTopSitesCache(topCache, currentTopSitesQuery(settings)) : null;
+  if (cached) app.topSites = cached.links;
+  else if (showsTopSites(settings)) {
+    app.topSitesPlaceholder = Math.min(cachedTopSitesShown(settings.topSitesCount), settings.topSitesCount);
+  }
+  render();
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {
+      clearTopSitesCache();
       storeSettings({ ...app.settings, topSites: false });
       return;
     }
@@ -351,7 +391,7 @@ async function init() {
     }
   });
 
-  await refreshTopSites();
+  if (!cached?.fresh) await refreshTopSites();
   if (location.hash === "#settings") openSettings(app.settings);
 }
 

@@ -1,7 +1,7 @@
 import { askGroupName, confirmAction, hideToast, toast, wireGroupForm } from "./dialogs.js";
 import { wireDragAndDrop } from "./dnd.js";
 import { glyph } from "./dom.js";
-import { cacheLayout } from "./layout-cache.js";
+import { cacheLayout, cachedTopSitesShown, cacheTopSitesShown } from "./layout-cache.js";
 import * as ops from "./ops.js";
 import { applyFilter, renderBoard, visibleGroups } from "./render.js";
 import { DEFAULT_SETTINGS, emptyBoard, normalizeLink } from "./schema.js";
@@ -25,6 +25,7 @@ const app = {
   topSites: [],
   topSitesTicket: 0,
   topSitesPending: false,
+  topSitesPlaceholder: 0,
   editing: false,
   revs: new Set()
 };
@@ -92,7 +93,14 @@ function updateEditToggle() {
 }
 
 function render() {
-  renderBoard(root, { board: app.board, settings: app.settings, editing: app.editing, actions, topSites: app.topSites });
+  renderBoard(root, {
+    board: app.board,
+    settings: app.settings,
+    editing: app.editing,
+    actions,
+    topSites: app.topSites,
+    placeholder: app.topSitesPlaceholder
+  });
   applyFilter(root, search.value);
   updateEditToggle();
   updatePrivacyToggle();
@@ -208,6 +216,8 @@ async function refreshTopSites() {
   const links = await readTopSites(app.settings);
   if (ticket !== app.topSitesTicket) return;
   app.topSites = links;
+  app.topSitesPlaceholder = 0;
+  if (showsTopSites(app.settings)) cacheTopSitesShown(links.length);
   render();
 }
 
@@ -327,6 +337,8 @@ async function init() {
   const settings = stored.topSites && !(await canReadTopSites()) ? { ...stored, topSites: false } : stored;
   applySettings(settings);
   if (settings !== stored) saveSettings(settings);
+  app.topSitesPlaceholder = showsTopSites(settings) ? cachedTopSitesShown(settings.topSitesCount) : 0;
+  render();
 
   watchTopSitesPermission(async () => {
     if (app.settings.topSites && !(await canReadTopSites())) {

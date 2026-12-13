@@ -641,3 +641,31 @@ test("the clock never runs into the toolbar just above the narrow layout", async
   assert.equal(scrollWidth, 724);
   await context.close();
 });
+
+test("the board shows at once while Firefox is still reading frequently visited sites", async () => {
+  const { context, page } = await openBoard(browser, server, {
+    settings: { topSites: true },
+    topSites: demoTopSites,
+    granted: ["topSites"],
+    errors,
+    label: "fast-paint"
+  });
+  await page.waitForSelector(".top-sites");
+  await context.addInitScript(() => {
+    const get = browser.topSites.get;
+    browser.topSites.get = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return get(...args);
+    };
+  });
+  const started = Date.now();
+  await page.reload();
+  await page.waitForSelector("#board:not([aria-busy])");
+  assert.ok(Date.now() - started < 1200, "the board waited for top sites");
+  assert.equal(await page.locator(".group h2", { hasText: "Home" }).count(), 1);
+  assert.equal(await page.locator(".top-sites-loading .tile-skeleton").count(), 7);
+  await page.waitForSelector(".top-sites .tile-name");
+  assert.equal(await page.locator(".top-sites-loading").count(), 0);
+  assert.equal(await page.locator(".top-sites a.tile").count(), 7);
+  await context.close();
+});

@@ -1,6 +1,6 @@
 import { glyph, h, iconButton } from "./dom.js";
 import { countLinks } from "./text.js";
-import { addTile, editTile, viewTile } from "./tiles.js";
+import { addTile, editTile, skeletonTile, viewTile } from "./tiles.js";
 import { privateHosts, siteHost } from "./top-sites.js";
 
 const MOSAIC = Object.freeze([1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1]);
@@ -103,9 +103,13 @@ function topSitesSection(links, settings, actions) {
       iconButton("close", `Hide ${link.name} from frequently visited`, () => actions.onHideTopSite(link), "icon-button tile-dismiss")
     );
   });
+  return topSitesFrame("group top-sites", tiles);
+}
+
+function topSitesFrame(className, tiles) {
   return h(
     "section",
-    { class: "group top-sites", "aria-labelledby": "top-sites-title" },
+    { class: className, "aria-labelledby": "top-sites-title" },
     h(
       "header",
       { class: "group-head" },
@@ -114,6 +118,13 @@ function topSitesSection(links, settings, actions) {
     ),
     h("div", { class: "grid" }, tiles)
   );
+}
+
+function topSitesPlaceholder(count) {
+  const tiles = Array.from({ length: count }, () => h("div", { class: "tile-cell" }, skeletonTile()));
+  const section = topSitesFrame("group top-sites-loading", tiles);
+  section.setAttribute("aria-busy", "true");
+  return section;
 }
 
 export function visibleGroups(board, settings) {
@@ -126,10 +137,16 @@ function visibleTopSites(topSites, board, settings) {
   return topSites.filter((link) => !hosts.has(siteHost(link.url)));
 }
 
-export function renderBoard(root, { board, settings, editing, actions, topSites = [] }) {
+function topRow(topSites, placeholder, board, settings, editing, actions) {
+  if (editing) return null;
+  const shown = visibleTopSites(topSites, board, settings);
+  if (shown.length) return topSitesSection(shown, settings, actions);
+  return placeholder ? topSitesPlaceholder(placeholder) : null;
+}
+
+export function renderBoard(root, { board, settings, editing, actions, topSites = [], placeholder = 0 }) {
   root.removeAttribute("aria-busy");
-  const shownTop = visibleTopSites(topSites, board, settings);
-  const top = !editing && shownTop.length ? topSitesSection(shownTop, settings, actions) : null;
+  const top = topRow(topSites, placeholder, board, settings, editing, actions);
   if (!board.groups.length) {
     root.replaceChildren(...(top ? [top, emptyState(actions), h("p", { class: "no-results", hidden: true })] : [emptyState(actions)]));
     return;

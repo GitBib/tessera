@@ -58,9 +58,11 @@ export async function loadTopSites({ count, hidden, exclude = [] }) {
   const seen = new Set([...hidden.map(siteHost), ...exclude]);
   const limit = Math.min(count + seen.size + SPARE, MAX_REQUEST);
   const links = [];
-  collect(await browser.topSites.get({ newtab: true, includeFavicon: true, limit }), links, seen, count);
-  if (links.length < count) {
-    collect(await browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit }), links, seen, count);
-  }
+  const [home, history] = await Promise.all([
+    browser.topSites.get({ newtab: true, includeFavicon: true, limit }),
+    browser.topSites.get({ includeFavicon: true, onePerDomain: true, limit })
+  ]);
+  collect(home, links, seen, count);
+  collect(history, links, seen, count);
   return links;
 }

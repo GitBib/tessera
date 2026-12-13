@@ -6,3 +6,12 @@ export function cacheLayout({ board, settings }) {
   }
   if (board) localStorage.setItem("tessera-empty", board.groups.length ? "no" : "yes");
 }
+
+export function cacheTopSitesShown(count) {
+  localStorage.setItem("tessera-top-shown", String(count));
+}
+
+export function cachedTopSitesShown(fallback) {
+  const count = Number.parseInt(localStorage.getItem("tessera-top-shown") ?? "", 10);
+  return Number.isInteger(count) && count >= 0 ? count : fallback;
+}

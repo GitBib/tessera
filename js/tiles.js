@@ -49,6 +49,15 @@ function tileBody(link) {
   ];
 }
 
+export function skeletonTile() {
+  return h(
+    "div",
+    { class: "tile tile-skeleton", "aria-hidden": "true" },
+    h("span", { class: "tile-icon" }),
+    h("span", { class: "tile-text" }, h("span", { class: "tile-name" }, " "), h("span", { class: "tile-desc" }, " "))
+  );
+}
+
 export function viewTile(link, openIn) {
   return h(
     "a",
